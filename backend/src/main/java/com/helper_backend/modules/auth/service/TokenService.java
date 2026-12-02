@@ -22,6 +22,7 @@ import com.helper_backend.config.AppProperties;
 import com.helper_backend.modules.auth.domain.RefreshToken;
 import com.helper_backend.modules.auth.repository.RefreshTokenRepository;
 import com.helper_backend.modules.user.domain.User;
+import com.helper_backend.modules.user.domain.UserRole;
 import com.helper_backend.modules.user.service.UserService;
 
 /**
@@ -54,7 +55,13 @@ public class TokenService {
 	/** New login: starts a new token family. */
 	@Transactional
 	public TokenPair issue(User user) {
-		return issueInFamily(user, UUID.randomUUID()).pair();
+		return issueInFamily(user, UUID.randomUUID(), UserRole.CUSTOMER).pair();
+	}
+
+	/** New login for a specific app; the access token carries exactly that role. */
+	@Transactional
+	public TokenPair issue(User user, UserRole audience) {
+		return issueInFamily(user, UUID.randomUUID(), audience).pair();
 	}
 
 	@Transactional(noRollbackFor = ApiException.class)
@@ -79,7 +86,12 @@ public class TokenService {
 			throw invalid();
 		}
 
-		Issued next = issueInFamily(user, current.getFamilyId());
+		UserRole audience = UserRole.valueOf(current.getAudience());
+		if (audience == UserRole.ADMIN && user.getRole() != UserRole.ADMIN) {
+			refreshTokens.revokeFamily(current.getFamilyId(), now);
+			throw invalid();
+		}
+		Issued next = issueInFamily(user, current.getFamilyId(), audience);
 		current.revoke(now, next.token().getId());
 		return next.pair();
 	}
@@ -95,7 +107,7 @@ public class TokenService {
 	private record Issued(RefreshToken token, TokenPair pair) {
 	}
 
-	private Issued issueInFamily(User user, UUID familyId) {
+	private Issued issueInFamily(User user, UUID familyId, UserRole audience) {
 		Instant now = clock.instant();
 
 		JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -104,7 +116,7 @@ public class TokenService {
 				.issuedAt(now)
 				.expiresAt(now.plus(props.jwt().accessTtl()))
 				.id(UUID.randomUUID().toString())
-				.claim("roles", List.of(user.getRole().name()))
+				.claim("roles", List.of(audience.name()))
 				.build();
 		String access = jwtEncoder.encode(
 				JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
@@ -113,7 +125,7 @@ public class TokenService {
 		random.nextBytes(raw);
 		String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
 		RefreshToken saved = refreshTokens.save(new RefreshToken(user.getId(), familyId,
-				Hashes.sha256Hex(refresh), now.plus(props.jwt().refreshTtl())));
+				Hashes.sha256Hex(refresh), now.plus(props.jwt().refreshTtl()), audience.name()));
 
 		return new Issued(saved, new TokenPair(access, refresh, props.jwt().accessTtl().toSeconds()));
 	}

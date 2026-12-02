@@ -18,7 +18,8 @@ public class CorsConfig {
 				? List.of() : props.cors().allowedOrigins();
 		cfg.setAllowedOrigins(origins);
 		cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-		cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Request-Id"));
+		cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Request-Id", "Idempotency-Key"));
+		cfg.setExposedHeaders(List.of("X-Request-Id"));
 		cfg.setMaxAge(3600L);
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
 		source.registerCorsConfiguration("/api/**", cfg);

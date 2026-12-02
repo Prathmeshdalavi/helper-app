@@ -4,7 +4,6 @@
 Flutter app ─┐
              ├─ HTTPS /api/v1 (JSON, JWT) ─► Spring Boot ─► PostgreSQL
 Admin web ───┘                                   │
-                                                 ├─► Redis (cache, OTP, rate limits)
                                                  └─► FCM / SMS / payment gateway (adapters)
 ```
 
@@ -34,4 +33,4 @@ Riverpod for state and DI; go_router for navigation; Dio for HTTP.
 
 ## Data
 
-PostgreSQL via Flyway migrations (see `database/README.md`). Redis for ephemeral state only.
+PostgreSQL via Flyway migrations (see `database/README.md`). OTP challenges, rate limits and idempotency keys live in PostgreSQL too; no Redis or other store is needed.

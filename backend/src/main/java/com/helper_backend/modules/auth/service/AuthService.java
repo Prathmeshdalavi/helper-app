@@ -48,7 +48,8 @@ public class AuthService {
 	public CheckPhoneResponse checkPhone(String phone, String clientIp) {
 		limiter.hit("chk-ip", clientIp, 30, TEN_MIN);
 		limiter.hit("chk-phone", phone, 10, TEN_MIN);
-		return new CheckPhoneResponse(users.findByPhone(PhoneNumbers.toE164(phone)).isPresent());
+		return new CheckPhoneResponse(users.findByPhone(PhoneNumbers.toE164(phone))
+				.filter(u -> u.getFullName() != null).isPresent());
 	}
 
 	public SendOtpResponse sendOtp(String phone, String clientIp) {
@@ -78,6 +79,11 @@ public class AuthService {
 				throw new ApiException(ErrorCode.FORBIDDEN, "This account is unavailable");
 			}
 			isNew = false;
+			if (user.getFullName() == null) {
+				// First created by the expert app: the customer still has to give a name.
+				user = users.completeName(user.getId(), cleanName(req.name()), cleanEmail(req.email()));
+				isNew = true;
+			}
 		} else {
 			String name = cleanName(req.name());
 			String email = cleanEmail(req.email());

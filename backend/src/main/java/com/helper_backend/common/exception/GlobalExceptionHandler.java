@@ -15,6 +15,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import com.helper_backend.common.api.ApiResponse;
 
@@ -42,6 +43,13 @@ public class GlobalExceptionHandler {
 	ResponseEntity<ApiResponse<Void>> handleUnreadable(HttpMessageNotReadableException ex) {
 		return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.status())
 				.body(ApiResponse.fail(ErrorCode.VALIDATION_FAILED.name(), "Malformed request body", null));
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+		return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.status())
+				.body(ApiResponse.fail(ErrorCode.VALIDATION_FAILED.name(), "Validation failed",
+						Map.of(ex.getName(), "Invalid value")));
 	}
 
 	@ExceptionHandler(DataIntegrityViolationException.class)

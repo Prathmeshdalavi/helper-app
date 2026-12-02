@@ -17,7 +17,7 @@ public class User extends BaseEntity {
 	@Column(name = "phone_e164", nullable = false, updatable = false, length = 16)
 	private String phoneE164;
 
-	@Column(name = "full_name", nullable = false, length = 60)
+	@Column(name = "full_name", length = 60)
 	private String fullName;
 
 	@Column(name = "email", length = 254)
@@ -34,6 +34,9 @@ public class User extends BaseEntity {
 	@Column(name = "terms_accepted_at")
 	private Instant termsAcceptedAt;
 
+	@Column(name = "gender", length = 10)
+	private String gender;
+
 	protected User() {
 	}
 
@@ -46,6 +49,34 @@ public class User extends BaseEntity {
 		u.status = UserStatus.ACTIVE;
 		u.termsAcceptedAt = termsAcceptedAt;
 		return u;
+	}
+
+	/** An account with no name yet (expert or administrator sign-in). */
+	public static User newAccount(String phoneE164, UserRole role, Instant termsAcceptedAt) {
+		User u = newCustomer(phoneE164, null, null, termsAcceptedAt);
+		u.role = role;
+		return u;
+	}
+
+	/** Null leaves a field unchanged; an empty email clears it. */
+	public void updateProfile(String name, String newEmail, String newGender) {
+		if (name != null) {
+			this.fullName = name;
+		}
+		if (newEmail != null) {
+			this.email = newEmail.isEmpty() ? null : newEmail;
+		}
+		if (newGender != null) {
+			this.gender = newGender;
+		}
+	}
+
+	public void promoteToAdmin() {
+		this.role = UserRole.ADMIN;
+	}
+
+	public String getGender() {
+		return gender;
 	}
 
 	public String getPhoneE164() {

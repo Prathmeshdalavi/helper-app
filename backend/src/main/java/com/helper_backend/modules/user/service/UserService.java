@@ -11,6 +11,8 @@ import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.util.PhoneNumbers;
 import com.helper_backend.modules.user.domain.User;
+import com.helper_backend.modules.user.domain.UserRole;
+import com.helper_backend.modules.user.dto.UpdateProfileRequest;
 import com.helper_backend.modules.user.dto.UserResponse;
 import com.helper_backend.modules.user.repository.UserRepository;
 
@@ -40,8 +42,40 @@ public class UserService {
 				.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Account not found"));
 	}
 
+	@Transactional
+	public User createAccount(String phoneE164, UserRole role, Instant termsAcceptedAt) {
+		// Flushed at once: callers add rows that reference this account with plain SQL.
+		return users.saveAndFlush(User.newAccount(phoneE164, role, termsAcceptedAt));
+	}
+
+	@Transactional
+	public User completeName(UUID id, String name, String email) {
+		User u = getById(id);
+		u.updateProfile(name, email, null);
+		return users.save(u);
+	}
+
+	@Transactional
+	public User promoteToAdmin(UUID id) {
+		User u = getById(id);
+		u.promoteToAdmin();
+		return users.save(u);
+	}
+
+	@Transactional
+	public UserResponse updateProfile(UUID id, UpdateProfileRequest req) {
+		User u = getById(id);
+		String name = req.name() == null ? null : req.name().trim().replaceAll("\\s+", " ");
+		if (name != null && name.length() < 2) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
+					java.util.Map.of("name", "Enter your full name"));
+		}
+		u.updateProfile(name, req.email() == null ? null : req.email().trim(), req.gender());
+		return toResponse(users.save(u));
+	}
+
 	public UserResponse toResponse(User u) {
 		return new UserResponse(u.getId(), u.getFullName(), PhoneNumbers.toNational(u.getPhoneE164()),
-				u.getEmail(), u.getCreatedAt());
+				u.getEmail(), u.getCreatedAt(), u.getGender());
 	}
 }

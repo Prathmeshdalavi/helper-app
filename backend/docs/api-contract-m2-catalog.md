@@ -1,5 +1,7 @@
 # HerCare API contract, milestone 2 (service catalogue)
 
+> Historical milestone notes. The current contract is [api-reference.md](api-reference.md).
+
 Source of truth: the customer app, `mobile/customer_app/lib/features/services/` and
 `features/home/presentation/widgets/service_sections.dart`. The home screen renders the
 eight cards of `DemoServices.categories` in that order, then a fixed "Explore more" row.

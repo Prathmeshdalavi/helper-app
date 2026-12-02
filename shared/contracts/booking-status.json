@@ -1,11 +1,56 @@
 {
-  "statuses": ["PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"],
+  "statuses": [
+    "PENDING_PAYMENT",
+    "CONFIRMED",
+    "ASSIGNED",
+    "ARRIVED",
+    "IN_PROGRESS",
+    "COMPLETED",
+    "CANCELLED"
+  ],
   "transitions": {
-    "PENDING": ["CONFIRMED", "CANCELLED"],
-    "CONFIRMED": ["ASSIGNED", "CANCELLED"],
-    "ASSIGNED": ["IN_PROGRESS", "CANCELLED"],
-    "IN_PROGRESS": ["COMPLETED"],
+    "PENDING_PAYMENT": [
+      "CONFIRMED",
+      "CANCELLED"
+    ],
+    "CONFIRMED": [
+      "ASSIGNED",
+      "CANCELLED"
+    ],
+    "ASSIGNED": [
+      "ARRIVED",
+      "CONFIRMED",
+      "CANCELLED"
+    ],
+    "ARRIVED": [
+      "IN_PROGRESS",
+      "CONFIRMED",
+      "CANCELLED"
+    ],
+    "IN_PROGRESS": [
+      "COMPLETED",
+      "CANCELLED"
+    ],
     "COMPLETED": [],
     "CANCELLED": []
-  }
+  },
+  "customerApp": {
+    "PENDING_PAYMENT": "pendingPayment",
+    "CONFIRMED": "confirmed",
+    "ASSIGNED": "confirmed",
+    "ARRIVED": "arrived",
+    "IN_PROGRESS": "inProgress | aboutToEnd (last minutes of the visit)",
+    "COMPLETED": "completed",
+    "CANCELLED": "cancelled"
+  },
+  "workerApp": {
+    "ASSIGNED": "onTheWay",
+    "ARRIVED": "arrived",
+    "IN_PROGRESS": "working",
+    "COMPLETED": "completed"
+  },
+  "notes": [
+    "ASSIGNED or ARRIVED returns to CONFIRMED when the expert ends the shift early or is suspended.",
+    "IN_PROGRESS can be cancelled only by operations."
+  ]
 }

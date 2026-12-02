@@ -14,6 +14,11 @@ public class LoggingSmsSender implements SmsSender {
 	private static final Logger log = LoggerFactory.getLogger(LoggingSmsSender.class);
 
 	@Override
+	public void sendMessage(String phoneE164, String text) {
+		log.warn("DEV-ONLY sms provider: message to {}: {}", PhoneNumbers.mask(phoneE164), text);
+	}
+
+	@Override
 	public void sendOtp(String phoneE164, String code) {
 		log.warn("DEV-ONLY sms provider: OTP for {} is {}", PhoneNumbers.mask(phoneE164), code);
 	}

@@ -32,6 +32,9 @@ public class RefreshToken extends BaseEntity {
 	@Column(name = "replaced_by_id")
 	private UUID replacedById;
 
+	@Column(name = "audience", nullable = false, updatable = false, length = 20)
+	private String audience = "CUSTOMER";
+
 	protected RefreshToken() {
 	}
 
@@ -40,6 +43,15 @@ public class RefreshToken extends BaseEntity {
 		this.familyId = familyId;
 		this.tokenHash = tokenHash;
 		this.expiresAt = expiresAt;
+	}
+
+	public RefreshToken(UUID userId, UUID familyId, String tokenHash, Instant expiresAt, String audience) {
+		this(userId, familyId, tokenHash, expiresAt);
+		this.audience = audience;
+	}
+
+	public String getAudience() {
+		return audience;
 	}
 
 	public UUID getUserId() {

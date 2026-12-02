@@ -1,5 +1,7 @@
 # HerCare API contract, milestone 1 (auth + users)
 
+> Historical milestone notes. The current contract is [api-reference.md](api-reference.md).
+
 Base URL: `/api/v1`. JSON. Every response uses the envelope:
 
 ```json

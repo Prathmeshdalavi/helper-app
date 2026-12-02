@@ -24,3 +24,12 @@ second copy of the schema; it holds everything *around* it.
 cp .env.example .env
 docker compose up -d
 ```
+
+Optional sample data (hospitals, extra shifts, an announcement) after the backend has
+applied the migrations once:
+
+```bash
+docker compose exec -T postgres psql -U hercare -d helper_app < database/seeds/dev-seed.sql
+```
+
+Backup and restore: `scripts/db-backup.ps1`, `scripts/db-restore.ps1` (see `backend/docs/operations.md`).
