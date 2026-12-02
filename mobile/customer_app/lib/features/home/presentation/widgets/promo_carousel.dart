@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/app_theme.dart';
+import '../../../../app/router/routes.dart';
 import '../../../../shared/widgets/app_photo.dart';
 import 'common.dart';
 
@@ -137,7 +139,7 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Pressable(
-      onTap: () => comingSoon(context, 'Booking'),
+      onTap: () => context.push(Routes.schedule),
       scale: 0.985,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(22),
@@ -152,9 +154,9 @@ class _Banner extends StatelessWidget {
                   begin: Alignment.centerLeft,
                   end: Alignment.centerRight,
                   colors: [
-                    Color(0xCC1C1426),
-                    Color(0x661C1426),
-                    Color(0x001C1426),
+                    Color(0xCC090909),
+                    Color(0x66090909),
+                    Color(0x00090909),
                   ],
                   stops: [0, 0.55, 1],
                 ),

@@ -2,13 +2,50 @@ import 'package:material_ui/material_ui.dart';
 
 /// HerCare brand colors. Use these instead of hard-coding hex values.
 abstract final class AppColors {
-  static const lavender = Color(0xFF8063C4);
-  static const softRose = Color(0xFFE7A0B4);
-  static const background = Color(0xFFF7F6FA);
-  static const deepPlum = Color(0xFF30283D);
+  static const lavender = Color(0xFFEA580C);
+  static const softRose = Color(0xFFFF9F45);
+  static const background = Color(0xFFFEFAF8);
+  static const deepPlum = Color(0xFF0D0D0D);
+}
+
+/// Neutral ink and line colours for the newer, flatter screens.
+abstract final class AppInk {
+  static const text = Color(0xFF080808);
+  static const muted = Color(0xFF5E5E5E);
+  static const hairline = Color(0xFFFDECE3);
+  static const canvas = Color(0xFFFEFAF8);
 }
 
 abstract final class AppTheme {
+  /// [base] with the Figtree typeface. Wrap the newer screens in a `Theme`
+  /// built from this; the older screens keep the system font.
+  static ThemeData withFigtree(ThemeData base) {
+    TextTheme t(TextTheme x) => x.apply(
+      fontFamily: 'Figtree',
+      bodyColor: AppInk.text,
+      displayColor: AppInk.text,
+    );
+    return base.copyWith(
+      textTheme: t(base.textTheme),
+      primaryTextTheme: t(base.primaryTextTheme),
+      filledButtonTheme: FilledButtonThemeData(
+        style: base.filledButtonTheme.style?.copyWith(
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontFamily: 'Figtree',
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.1,
+            ),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+      ),
+    );
+  }
+
   static ThemeData light() {
     final scheme =
         ColorScheme.fromSeed(

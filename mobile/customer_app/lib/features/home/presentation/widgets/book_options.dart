@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/app_theme.dart';
+import '../../../../app/router/routes.dart';
+import '../../../booking/data/booking_store.dart';
 import 'common.dart';
 
 /// Plain search box with hints that change every few seconds.
@@ -42,20 +46,20 @@ class _HomeSearchState extends State<HomeSearch> {
   @override
   Widget build(BuildContext context) {
     return Pressable(
-      onTap: () => comingSoon(context, 'Search'),
+      onTap: () => context.push(Routes.search),
       scale: 0.985,
       child: Container(
         height: 52,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          color: const Color(0xFFF4F2F8),
+          color: const Color(0xFFFEF7F3),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
           children: [
             const Icon(
               Icons.search_rounded,
-              color: Color(0xFF6B6577),
+              color: Color(0xFF5E5E5E),
               size: 22,
             ),
             const SizedBox(width: 12),
@@ -81,7 +85,7 @@ class _HomeSearchState extends State<HomeSearch> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15,
-                      color: Color(0xFF8A8497),
+                      color: Color(0xFF7C7C7C),
                     ),
                   ),
                 ),
@@ -95,11 +99,11 @@ class _HomeSearchState extends State<HomeSearch> {
 }
 
 /// Two ways to book: pick a time, or get the fastest helper.
-class BookOptions extends StatelessWidget {
+class BookOptions extends ConsumerWidget {
   const BookOptions({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Row(
       children: [
         Expanded(
@@ -119,7 +123,10 @@ class BookOptions extends StatelessWidget {
             ),
             title: 'Schedule',
             subtitle: 'Pick a time that suits you',
-            onTap: () => comingSoon(context, 'Scheduling'),
+            onTap: () {
+              ref.read(selectedServiceProvider.notifier).set('Home help');
+              context.push(Routes.schedule);
+            },
           ),
         ),
         const SizedBox(width: 12),
@@ -160,7 +167,10 @@ class BookOptions extends StatelessWidget {
             ),
             title: 'Instant',
             subtitle: 'Fastest helper near you',
-            onTap: () => comingSoon(context, 'Instant booking'),
+            onTap: () {
+              ref.read(selectedServiceProvider.notifier).set('Home help');
+              context.push(Routes.instant);
+            },
           ),
         ),
       ],
@@ -212,7 +222,7 @@ class _OptionCard extends StatelessWidget {
                 const Icon(
                   Icons.chevron_right_rounded,
                   size: 20,
-                  color: Color(0xFF6B6577),
+                  color: Color(0xFF5E5E5E),
                 ),
               ],
             ),
@@ -221,7 +231,7 @@ class _OptionCard extends StatelessWidget {
               subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF6B6577)),
+              style: const TextStyle(fontSize: 12, color: Color(0xFF5E5E5E)),
             ),
           ],
         ),
