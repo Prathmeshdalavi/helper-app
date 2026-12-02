@@ -2,8 +2,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
+import 'core/network/api_client.dart';
+import 'core/network/backend.dart';
+import 'core/storage/token_storage.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: CustomerApp()));
+  runApp(
+    ProviderScope(
+      overrides: [
+        backendProvider.overrideWith(
+          (ref) =>
+              Backend(ref.watch(dioProvider), ref.watch(tokenStorageProvider)),
+        ),
+      ],
+      child: const CustomerApp(),
+    ),
+  );
 }

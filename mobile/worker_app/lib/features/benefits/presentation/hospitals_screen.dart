@@ -1,34 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/art.dart';
 import '../../../shared/widgets/ui.dart';
+import '../data/hospitals_store.dart';
 
-/// TODO(benefits): load network hospitals for the expert's location.
-class HospitalsScreen extends StatefulWidget {
+class HospitalsScreen extends ConsumerStatefulWidget {
   const HospitalsScreen({super.key});
 
   @override
-  State<HospitalsScreen> createState() => _HospitalsScreenState();
+  ConsumerState<HospitalsScreen> createState() => _HospitalsScreenState();
 }
 
-class _HospitalsScreenState extends State<HospitalsScreen> {
-  static const _hospitals = [
-    ('Sample City Hospital', 'Thane West', 1.4),
-    ('Sample Women and Child Clinic', 'Manpada', 2.1),
-    ('Sample General Hospital', 'Kolshet Road', 3.0),
-    ('Sample Heart Centre', 'Hiranandani Estate', 3.6),
-  ];
-
+class _HospitalsScreenState extends ConsumerState<HospitalsScreen> {
   String _query = '';
 
   @override
   Widget build(BuildContext context) {
-    final shown = _hospitals
-        .where(
-          (h) => '${h.$1} ${h.$2}'.toLowerCase().contains(_query.toLowerCase()),
-        )
-        .toList();
+    final demo = ref.watch(backendProvider) == null;
+    final shown = watchHospitals(ref, _query.trim());
     return AppPage(
       title: 'Cashless hospitals',
       children: [
@@ -50,7 +42,9 @@ class _HospitalsScreenState extends State<HospitalsScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        if (shown.isEmpty)
+        if (shown == null)
+          const Center(child: CircularProgressIndicator())
+        else if (shown.isEmpty)
           const EmptyState(
             icon: Icons.search_off_rounded,
             title: 'Nothing found',
@@ -65,21 +59,26 @@ class _HospitalsScreenState extends State<HospitalsScreen> {
                   color: AppColors.danger,
                   fill: AppColors.dangerSoft,
                   title: name,
-                  subtitle: '$area · $km km',
+                  subtitle: km == null ? area : '$area · $km km',
                   trailing: IconButton.filledTonal(
                     tooltip: 'Directions to $name',
-                    onPressed: () =>
-                        toast(context, 'Opens maps directions (demo)'),
+                    onPressed: () => toast(
+                      context,
+                      demo
+                          ? 'Opens maps directions (demo)'
+                          : 'Map directions are not built yet',
+                    ),
                     icon: const Icon(Icons.directions_rounded),
                   ),
                 ),
             ],
           ),
         const SizedBox(height: 12),
-        const Text(
-          'Made-up hospitals for the demo.',
-          style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-        ),
+        if (demo)
+          const Text(
+            'Made-up hospitals for the demo.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+          ),
       ],
     );
   }

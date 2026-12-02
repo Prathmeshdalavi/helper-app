@@ -25,7 +25,7 @@ class MonthRating {
   }
 }
 
-/// This month first. TODO(ratings): load from GET /experts/me/ratings.
+/// The demo ratings, this month first.
 const monthRatings = <MonthRating>[
   MonthRating(
     counts: [22, 4, 1, 0, 0],

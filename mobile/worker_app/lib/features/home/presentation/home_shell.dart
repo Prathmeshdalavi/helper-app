@@ -2,9 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/ui.dart';
+import '../../auth/data/session.dart';
+import '../../earnings/data/earnings_store.dart';
 import '../../earnings/presentation/earnings_tab.dart';
+import '../../jobs/data/work_store.dart';
 import '../../jobs/presentation/offer_dispatcher.dart';
+import '../../onboarding/data/kyc_store.dart';
 import '../../profile/presentation/profile_tab.dart';
 import '../../refer/presentation/refer_tab.dart';
 import '../../updates/presentation/updates_tab.dart';
@@ -39,9 +44,26 @@ class HomeShell extends ConsumerWidget {
     ),
   };
 
+  Future<void> _refresh(WidgetRef ref) async {
+    if (ref.read(backendProvider) == null) return;
+    final session = ref.read(sessionProvider.notifier);
+    final work = ref.read(workProvider.notifier);
+    final loadError = ref.read(loadErrorProvider.notifier);
+    ref.read(kycProvider.notifier).refresh();
+    ref.read(earningsProvider.notifier).refresh();
+    try {
+      await session.reload();
+      await work.refreshToday();
+    } catch (e) {
+      loadError.report(e);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tab = ref.watch(homeTabProvider);
+    // The server may have verified documents or credited money since.
+    ref.listen(homeTabProvider, (_, _) => _refresh(ref));
     return OfferDispatcher(
       child: Scaffold(
         body: AnimatedSwitcher(

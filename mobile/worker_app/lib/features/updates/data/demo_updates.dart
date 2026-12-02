@@ -19,7 +19,7 @@ class Story {
   final String body;
 }
 
-/// TODO(updates): load announcements from the backend.
+/// What the demo announces.
 const demoUpdates = <AppUpdate>[
   AppUpdate(
     UpdateKind.incentive,

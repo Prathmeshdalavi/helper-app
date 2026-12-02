@@ -93,6 +93,7 @@ class _CoinsScreenState extends ConsumerState<CoinsScreen> {
   @override
   Widget build(BuildContext context) {
     final coins = ref.watch(rewardsProvider);
+    final coinsFor = watchCoins(ref);
     final today = ref.watch(todayProvider);
     final monday = DateTime(
       today.year,
@@ -232,7 +233,7 @@ class _CoinsScreenState extends ConsumerState<CoinsScreen> {
             for (final d in days)
               Builder(
                 builder: (context) {
-                  final parts = coinsOn(d);
+                  final parts = coinsFor(d);
                   final total = parts.values.fold(0, (a, b) => a + b);
                   return Pressable(
                     label: '${dayDate(d)}, $total coins',

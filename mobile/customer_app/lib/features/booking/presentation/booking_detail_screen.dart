@@ -10,7 +10,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
 import '../../../shared/widgets/premium.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../home/presentation/widgets/common.dart';
+import '../../../core/network/backend.dart';
 import '../data/booking_store.dart';
 import '../domain/booking.dart';
 import '../domain/when.dart';
@@ -28,7 +30,7 @@ const _amber = Color(0xFFC46A1B);
 const _gold = Color(0xFFF2B84B);
 
 /// One booking, from confirmed to completed.
-class BookingDetailScreen extends ConsumerWidget {
+class BookingDetailScreen extends ConsumerStatefulWidget {
   const BookingDetailScreen({super.key, required this.bookingId, this.now});
 
   final String bookingId;
@@ -37,7 +39,34 @@ class BookingDetailScreen extends ConsumerWidget {
   final DateTime? now;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BookingDetailScreen> createState() =>
+      _BookingDetailScreenState();
+}
+
+class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    if (ref.read(backendProvider) == null) return;
+    // The expert's app moves the visit along, so ask for news regularly.
+    void reload() =>
+        ref.read(bookingStoreProvider.notifier).reload(widget.bookingId);
+    Future.microtask(reload);
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) => reload());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bookingId = widget.bookingId;
+    final now = widget.now;
     final booking = ref.watch(bookingByIdProvider(bookingId));
     if (booking == null) {
       return PremiumScope(
@@ -651,7 +680,7 @@ class _Body extends ConsumerWidget {
       ),
     );
 
-    if (kDebugMode && b.isActive) {
+    if (kDebugMode && b.isActive && ref.read(backendProvider) == null) {
       gap(18);
       children.add(
         Center(
@@ -1141,7 +1170,7 @@ class _ExpertCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 3),
                       Text(
-                        expert.rating.toString(),
+                        expert.ratingLabel,
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -1288,9 +1317,12 @@ class _RateCard extends ConsumerWidget {
                 ),
                 if (!booking.favourited)
                   Pressable(
-                    onTap: () => ref
-                        .read(bookingStoreProvider.notifier)
-                        .favourite(booking.id, true),
+                    onTap: () => guard(
+                      context,
+                      () => ref
+                          .read(bookingStoreProvider.notifier)
+                          .favourite(booking.id, true),
+                    ),
                     scale: 0.95,
                     child: const Text(
                       'Add',

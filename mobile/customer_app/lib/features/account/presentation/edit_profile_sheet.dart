@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../shared/widgets/premium.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../auth/data/session.dart';
 import '../../home/presentation/widgets/common.dart';
 
@@ -37,17 +38,25 @@ class _EditProfileState extends ConsumerState<_EditProfile> {
 
   bool get _valid => _name.text.trim().length >= 2 && _emailOk;
 
-  void _save() {
-    ref
-        .read(sessionProvider.notifier)
-        .updateProfile(
-          name: _name.text.trim(),
-          email: _email.text.trim(),
-          gender: _gender,
-        );
-    // TODO(auth): PATCH /users/me.
-    Navigator.of(context).pop();
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    _saving = true;
+    final ok = await guard(
+      context,
+      () => ref
+          .read(sessionProvider.notifier)
+          .updateProfile(
+            name: _name.text.trim(),
+            email: _email.text.trim(),
+            gender: _gender,
+          ),
+    );
+    _saving = false;
+    if (!ok || !mounted) return;
     toast(context, 'Profile updated');
+    Navigator.of(context).pop();
   }
 
   @override

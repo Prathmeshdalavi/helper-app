@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
 import '../../../core/utils/clock.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/ui.dart';
@@ -87,6 +89,30 @@ class _ApplyLeaveState extends ConsumerState<_ApplyLeave> {
   DateTime? _to;
   int _reason = 0;
   String? _error;
+  bool _sending = false;
+
+  Future<void> _submit(DateTime from, DateTime to) async {
+    final shifts = ref.read(shiftProvider.notifier);
+    final reason = _reasons[_reason];
+    String? error;
+    if (ref.read(backendProvider) == null) {
+      error = shifts.applyLeave(from, to, reason);
+    } else {
+      setState(() => _sending = true);
+      try {
+        await shifts.requestLeave(from, to, reason);
+      } on AppException catch (e) {
+        error = e.message;
+      }
+      if (!mounted) return;
+      setState(() => _sending = false);
+    }
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.pop(context);
+  }
 
   Future<void> _pick({required bool start}) async {
     final today = ref.read(todayProvider);
@@ -196,18 +222,9 @@ class _ApplyLeaveState extends ConsumerState<_ApplyLeave> {
         ],
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: from == null || to == null
+          onPressed: from == null || to == null || _sending
               ? null
-              : () {
-                  final error = ref
-                      .read(shiftProvider.notifier)
-                      .applyLeave(from, to, _reasons[_reason]);
-                  if (error != null) {
-                    setState(() => _error = error);
-                    return;
-                  }
-                  Navigator.pop(context);
-                },
+              : () => _submit(from, to),
           child: const Text('Submit request'),
         ),
       ],

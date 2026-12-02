@@ -1,3 +1,5 @@
+import '../data/catalog.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,8 +9,6 @@ import '../../../app/router/routes.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../booking/presentation/book_sheet.dart';
 import '../../home/presentation/widgets/common.dart';
-import '../data/demo_extra_services.dart';
-import '../data/demo_services.dart';
 
 class _Hit {
   const _Hit(this.title, this.tagline, this.icon, this.open);
@@ -19,15 +19,15 @@ class _Hit {
   final void Function(BuildContext, WidgetRef) open;
 }
 
-List<_Hit> _all() => [
-  for (final c in DemoServices.categories)
+List<_Hit> _all(Catalog catalog) => [
+  for (final c in catalog.categories)
     _Hit(
       c.title,
       c.tagline,
       c.icon,
       (context, ref) => context.push(Routes.serviceDetail(c.id)),
     ),
-  for (final e in DemoExtraServices.all)
+  for (final e in catalog.extras)
     _Hit(
       e.title,
       e.tagline,
@@ -74,7 +74,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final hits = q.isEmpty
         ? const <_Hit>[]
         : [
-            for (final h in _all())
+            for (final h in _all(ref.watch(catalogProvider)))
               if (h.title.toLowerCase().contains(q) ||
                   h.tagline.toLowerCase().contains(q))
                 h,

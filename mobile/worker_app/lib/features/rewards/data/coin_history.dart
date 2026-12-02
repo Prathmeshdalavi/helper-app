@@ -14,7 +14,6 @@ enum CoinSource {
 }
 
 /// Demo history for one past day.
-/// TODO(rewards): load from GET /experts/me/coins.
 Map<CoinSource, int> coinsOn(DateTime day) {
   if (day.weekday == DateTime.sunday || day.day % 7 == 2) return const {};
   return {

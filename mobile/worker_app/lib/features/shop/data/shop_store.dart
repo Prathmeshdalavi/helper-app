@@ -1,9 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/backend.dart';
+import '../../auth/data/session.dart';
+
 import '../../earnings/data/earnings_store.dart';
 import '../domain/shop_item.dart';
 
-/// TODO(shop): load the catalogue and place orders on the backend.
+/// The demo catalogue. Its ids also pick the pictures for the server's items.
 const shopItems = <ShopItem>[
   ShopItem(
     id: 'apron',
@@ -73,12 +76,74 @@ const shopItems = <ShopItem>[
   ),
 ];
 
+class ShopCatalogNotifier extends Notifier<List<ShopItem>> {
+  @override
+  List<ShopItem> build() =>
+      ref.watch(backendProvider) == null ? shopItems : const [];
+
+  void set(List<ShopItem> items) => state = items;
+}
+
+/// What can be ordered.
+final shopCatalogProvider =
+    NotifierProvider<ShopCatalogNotifier, List<ShopItem>>(
+      ShopCatalogNotifier.new,
+    );
+
 /// Ids of the items already ordered.
 class OrdersNotifier extends Notifier<Set<String>> {
   @override
-  Set<String> build() => const {};
+  Set<String> build() {
+    if (watchSignedIn(ref)) Future.microtask(refresh);
+    return const {};
+  }
 
-  /// Orders [item] and books its cost against the next payout. Refused when it
+  void _apply(Object? data) {
+    final list = (data! as List).cast<Map<String, dynamic>>();
+    ref.read(shopCatalogProvider.notifier).set([
+      for (final i in list)
+        ShopItem(
+          id: i['id'] as String,
+          section: i['section'] == ShopSection.uniform.name
+              ? ShopSection.uniform
+              : ShopSection.accessories,
+          name: i['name'] as String,
+          about: i['about'] as String,
+          price: (i['price'] as num).round(),
+          art:
+              shopItems.where((s) => s.id == i['id']).firstOrNull?.art ??
+              ProductArt.bag,
+          soldOut: i['soldOut'] == true,
+        ),
+    ]);
+    state = {
+      for (final i in list)
+        if (i['ordered'] == true) i['id'] as String,
+    };
+  }
+
+  Future<void> refresh() async {
+    final backend = ref.read(backendProvider);
+    if (backend == null) return;
+    try {
+      _apply(await backend.get('/experts/me/shop'));
+    } catch (e) {
+      ref.read(loadErrorProvider.notifier).report(e);
+    }
+  }
+
+  /// Orders on the server, which checks stock and the waiting pay.
+  Future<void> place(ShopItem item) async {
+    final earnings = ref.read(earningsProvider.notifier);
+    _apply(
+      await ref.read(backendProvider)!.post('/experts/me/shop/orders', {
+        'itemId': item.id,
+      }),
+    );
+    await earnings.refresh();
+  }
+
+  /// Demo only: orders [item] and books its cost against the next payout. Refused when it
   /// is sold out, already ordered, or costs more than is waiting to be paid.
   bool order(ShopItem item) {
     final earnings = ref.read(earningsProvider);

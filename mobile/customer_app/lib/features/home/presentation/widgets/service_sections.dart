@@ -1,3 +1,6 @@
+import '../../../services/data/catalog.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,12 +12,12 @@ import '../../../services/domain/service_item.dart';
 import 'common.dart';
 
 /// Two-column grid of service cards, with an "Explore more" row underneath.
-class ServiceGrid extends StatelessWidget {
+class ServiceGrid extends ConsumerWidget {
   const ServiceGrid({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final items = DemoServices.categories;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(catalogProvider).categories;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(

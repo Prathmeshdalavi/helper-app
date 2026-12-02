@@ -5,6 +5,7 @@ import '../../../app/app_theme.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../booking/domain/booking.dart';
 import '../../home/presentation/widgets/common.dart';
+import '../../../shared/widgets/guard.dart';
 import '../data/address_store.dart';
 
 /// Lists saved addresses; tap one to use it, or add a new one.
@@ -100,9 +101,12 @@ class _AddressRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Pressable(
-      onTap: () {
-        ref.read(addressProvider.notifier).select(address.id);
-        Navigator.of(context).pop();
+      onTap: () async {
+        final ok = await guard(
+          context,
+          () => ref.read(addressProvider.notifier).select(address.id),
+        );
+        if (ok && context.mounted) Navigator.of(context).pop();
       },
       scale: 0.99,
       child: Container(
@@ -187,7 +191,10 @@ class _AddressRow extends ConsumerWidget {
               onSelected: (v) {
                 if (v == 'edit') showAddressForm(context, existing: address);
                 if (v == 'delete') {
-                  ref.read(addressProvider.notifier).remove(address.id);
+                  guard(
+                    context,
+                    () => ref.read(addressProvider.notifier).remove(address.id),
+                  );
                 }
               },
               itemBuilder: (_) => [
@@ -234,17 +241,22 @@ class _AddressFormState extends ConsumerState<_AddressForm> {
   bool get _valid =>
       _line1.text.trim().length > 3 && _line2.text.trim().length > 3;
 
-  void _save() {
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    _saving = true;
     final store = ref.read(addressProvider.notifier);
     final e = widget.existing;
-    if (e == null) {
-      store.add(
-        label: _label,
-        line1: _line1.text.trim(),
-        line2: _line2.text.trim(),
-      );
-    } else {
-      store.update(
+    final ok = await guard(context, () {
+      if (e == null) {
+        return store.add(
+          label: _label,
+          line1: _line1.text.trim(),
+          line2: _line2.text.trim(),
+        );
+      }
+      return store.update(
         Address(
           id: e.id,
           label: _label,
@@ -252,8 +264,9 @@ class _AddressFormState extends ConsumerState<_AddressForm> {
           line2: _line2.text.trim(),
         ),
       );
-    }
-    Navigator.of(context).pop();
+    });
+    _saving = false;
+    if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override

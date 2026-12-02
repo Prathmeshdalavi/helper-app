@@ -3,9 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../shared/widgets/premium.dart';
 import '../../../app/router/routes.dart';
 import '../../home/presentation/widgets/common.dart';
 import '../data/booking_store.dart';
+import '../data/availability.dart';
 import '../data/demo_instant.dart';
 import '../domain/booking.dart';
 import 'instant_map.dart';
@@ -34,10 +36,33 @@ class _InstantBody extends ConsumerStatefulWidget {
 }
 
 class _InstantBodyState extends ConsumerState<_InstantBody> {
-  InstantHelper _helper = DemoInstant.helpers.first;
-  InstantDuration _duration = DemoInstant.durations[1];
+  String _helperId = 'best';
+  int _minutes = 60;
+  InstantData _data = InstantData.demo;
+
+  InstantHelper get _helper => _data.helpers.firstWhere(
+    (h) => h.id == _helperId,
+    orElse: () => _data.helpers.first,
+  );
+
+  /// The chosen length, kept inside what the helper is free for.
+  InstantDuration get _duration {
+    final fits = [
+      for (final d in _data.durations)
+        if (d.minutes <= _helper.maxMinutes) d,
+    ];
+    if (fits.isEmpty) return _data.durations.first;
+    return fits.lastWhere(
+      (d) => d.minutes <= _minutes,
+      orElse: () => fits.first,
+    );
+  }
 
   void _continue() {
+    if (_helper.maxMinutes == 0) {
+      toast(context, 'No helper is free right now. Try scheduling instead.');
+      return;
+    }
     ref
         .read(draftProvider.notifier)
         .set(
@@ -50,25 +75,17 @@ class _InstantBodyState extends ConsumerState<_InstantBody> {
             instant: true,
             etaMinutes: _helper.etaMinutes,
             expertName: _helper.isBest ? null : _helper.name,
+            expertId: _helper.isBest ? null : _helper.id,
           ),
         );
     context.push(Routes.checkout);
   }
 
-  void _pickHelper(InstantHelper h) {
-    setState(() {
-      _helper = h;
-      // Keep the visit length inside what this helper is free for.
-      if (_duration.minutes > h.maxMinutes) {
-        _duration = DemoInstant.durations.lastWhere(
-          (d) => d.minutes <= h.maxMinutes,
-        );
-      }
-    });
-  }
+  void _pickHelper(InstantHelper h) => setState(() => _helperId = h.id);
 
   @override
   Widget build(BuildContext context) {
+    _data = watchInstant(ref);
     final mapHeight = (MediaQuery.sizeOf(context).height * 0.34).clamp(
       210.0,
       320.0,
@@ -83,7 +100,7 @@ class _InstantBodyState extends ConsumerState<_InstantBody> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                InstantMap(selected: _helper),
+                InstantMap(selected: _helper, helpers: _data.helpers),
                 Positioned(
                   top: MediaQuery.paddingOf(context).top + 8,
                   left: 14,
@@ -140,7 +157,11 @@ class _InstantBodyState extends ConsumerState<_InstantBody> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      _HelperRow(selected: _helper, onPick: _pickHelper),
+                      _HelperRow(
+                        helpers: _data.helpers,
+                        selected: _helper,
+                        onPick: _pickHelper,
+                      ),
                       const SizedBox(height: 22),
                       const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16),
@@ -156,9 +177,10 @@ class _InstantBodyState extends ConsumerState<_InstantBody> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: _DurationGrid(
+                          durations: _data.durations,
                           selected: _duration,
                           maxMinutes: _helper.maxMinutes,
-                          onPick: (d) => setState(() => _duration = d),
+                          onPick: (d) => setState(() => _minutes = d.minutes),
                         ),
                       ),
                     ],
@@ -293,7 +315,13 @@ class _EtaPill extends StatelessWidget {
 }
 
 class _HelperRow extends StatelessWidget {
-  const _HelperRow({required this.selected, required this.onPick});
+  const _HelperRow({
+    required this.helpers,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final List<InstantHelper> helpers;
 
   final InstantHelper selected;
   final ValueChanged<InstantHelper> onPick;
@@ -305,10 +333,10 @@ class _HelperRow extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: DemoInstant.helpers.length,
+        itemCount: helpers.length,
         separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (context, i) {
-          final h = DemoInstant.helpers[i];
+          final h = helpers[i];
           final on = h.id == selected.id;
           return Semantics(
             button: true,
@@ -387,7 +415,7 @@ class _HelperRow extends StatelessWidget {
                               ),
                               const SizedBox(width: 2),
                               Text(
-                                '${h.rating}',
+                                h.rating > 0 ? '${h.rating}' : 'New',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: AppInk.muted,
@@ -408,11 +436,13 @@ class _HelperRow extends StatelessWidget {
 
 class _DurationGrid extends StatelessWidget {
   const _DurationGrid({
+    required this.durations,
     required this.selected,
     required this.maxMinutes,
     required this.onPick,
   });
 
+  final List<InstantDuration> durations;
   final InstantDuration selected;
   final int maxMinutes;
   final ValueChanged<InstantDuration> onPick;
@@ -427,7 +457,7 @@ class _DurationGrid extends StatelessWidget {
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final d in DemoInstant.durations)
+            for (final d in durations)
               SizedBox(
                 width: w,
                 child: _DurationCard(

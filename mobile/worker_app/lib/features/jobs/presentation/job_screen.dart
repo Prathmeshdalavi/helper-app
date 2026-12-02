@@ -7,8 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/media/photo_picker.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/art.dart';
 import '../../../shared/widgets/code_field.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/task_art.dart';
 import '../../../shared/widgets/ui.dart';
 import '../../support/presentation/sos_sheet.dart';
@@ -20,8 +24,7 @@ import 'job_done_view.dart';
 class JobScreen extends ConsumerStatefulWidget {
   const JobScreen({super.key});
 
-  /// Demo start code the customer reads out.
-  /// TODO(jobs): verify the code with the backend.
+  /// Demo start code. With a server the customer's own code is checked there.
   static const demoStartCode = '1234';
 
   @override
@@ -32,6 +35,7 @@ class _JobScreenState extends ConsumerState<JobScreen> {
   final _code = TextEditingController();
   Timer? _clock;
   bool _wrongCode = false;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -52,22 +56,64 @@ class _JobScreenState extends ConsumerState<JobScreen> {
     super.dispose();
   }
 
-  void _checkIn() {
-    if (_code.text != JobScreen.demoStartCode) {
-      HapticFeedback.heavyImpact();
-      _code.clear();
-      setState(() => _wrongCode = true);
+  bool get _onServer => ref.read(backendProvider) != null;
+
+  Future<void> _checkIn() async {
+    if (_busy) return;
+    if (!_onServer && _code.text != JobScreen.demoStartCode) {
+      _rejectCode();
       return;
     }
     FocusScope.of(context).unfocus();
-    ref.read(workProvider.notifier).start();
-    _startClock();
+    final work = ref.read(workProvider.notifier);
+    if (!_onServer) {
+      work.start();
+      _startClock();
+      return;
+    }
+    _busy = true;
+    try {
+      await work.start(_code.text);
+      if (mounted) _startClock();
+    } on AppException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'CODE_INVALID') {
+        _rejectCode();
+      } else {
+        toast(context, e.message);
+      }
+    } finally {
+      _busy = false;
+    }
   }
 
-  void _finish() {
+  void _rejectCode() {
+    HapticFeedback.heavyImpact();
+    _code.clear();
+    setState(() => _wrongCode = true);
+  }
+
+  Future<void> _finish() async {
+    if (_busy) return;
+    _busy = true;
     _clock?.cancel();
     HapticFeedback.heavyImpact();
-    ref.read(workProvider.notifier).complete();
+    final done = await guard(context, ref.read(workProvider.notifier).complete);
+    _busy = false;
+    if (!done && mounted) _startClock();
+  }
+
+  Future<void> _photo({required bool after}) async {
+    final work = ref.read(workProvider.notifier);
+    if (!_onServer) {
+      after ? work.addAfterPhoto() : work.addBeforePhoto();
+      return;
+    }
+    final pick = ref.read(photoPickerProvider);
+    await guard(context, () async {
+      final photo = await pick();
+      if (photo != null) await work.sendPhoto(photo, after: after);
+    });
   }
 
   @override
@@ -90,8 +136,10 @@ class _JobScreenState extends ConsumerState<JobScreen> {
     if (stage == JobStage.completed) {
       return JobDoneView(
         job: job,
-        onDone: () {
-          ref.read(workProvider.notifier).clearJob();
+        onDone: (stars) {
+          final work = ref.read(workProvider.notifier);
+          if (stars > 0) guard(context, () => work.rateCustomer(stars));
+          work.clearJob();
           context.canPop() ? context.pop() : context.go(Routes.home);
         },
       );
@@ -116,7 +164,8 @@ class _JobScreenState extends ConsumerState<JobScreen> {
       ],
       bottom: switch (stage) {
         JobStage.onTheWay => FilledButton(
-          onPressed: ref.read(workProvider.notifier).arrive,
+          onPressed: () =>
+              guard(context, ref.read(workProvider.notifier).arrive),
           child: const Text("I've arrived"),
         ),
         JobStage.arrived => FilledButton(
@@ -169,13 +218,20 @@ class _JobScreenState extends ConsumerState<JobScreen> {
     const SizedBox(height: 12),
     FilledButton.icon(
       // TODO(jobs): hand off to the maps app.
-      onPressed: () => toast(context, 'Opens maps navigation (demo)'),
+      onPressed: () => toast(
+        context,
+        _onServer
+            ? 'Map navigation is not built yet'
+            : 'Opens maps navigation (demo)',
+      ),
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.softLavender,
         foregroundColor: AppColors.lavenderDeep,
       ),
       icon: const Icon(Icons.navigation_rounded),
-      label: Text('Navigate · ${job.etaMinutes} min'),
+      label: Text(
+        job.etaMinutes > 0 ? 'Navigate · ${job.etaMinutes} min' : 'Navigate',
+      ),
     ),
   ];
 
@@ -203,6 +259,8 @@ class _JobScreenState extends ConsumerState<JobScreen> {
           Text(
             _wrongCode
                 ? 'That code does not match'
+                : _onServer
+                ? 'It is shown on her booking'
                 : 'Demo code: ${JobScreen.demoStartCode}',
             style: TextStyle(
               fontSize: 12.5,
@@ -216,7 +274,7 @@ class _JobScreenState extends ConsumerState<JobScreen> {
     _PhotoTile(
       label: 'Before photo',
       taken: work.beforePhoto,
-      onTap: ref.read(workProvider.notifier).addBeforePhoto,
+      onTap: () => _photo(after: false),
     ),
     const SizedBox(height: 12),
     _CustomerCard(job: job),
@@ -270,7 +328,10 @@ class _JobScreenState extends ConsumerState<JobScreen> {
         children: [
           for (final t in job.tasks)
             Pressable(
-              onTap: () => ref.read(workProvider.notifier).toggleTask(t),
+              onTap: () => guard(
+                context,
+                () => ref.read(workProvider.notifier).toggleTask(t),
+              ),
               label: t.label,
               selected: ticked.contains(t),
               child: Padding(
@@ -304,7 +365,7 @@ class _JobScreenState extends ConsumerState<JobScreen> {
       _PhotoTile(
         label: 'After photo',
         taken: work.afterPhoto,
-        onTap: ref.read(workProvider.notifier).addAfterPhoto,
+        onTap: () => _photo(after: true),
       ),
     ];
   }
@@ -391,19 +452,21 @@ class _CustomerCard extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(job.address),
-        const SizedBox(height: 8),
-        Pill(
-          job.note,
-          icon: Icons.sticky_note_2_rounded,
-          color: AppColors.warning,
-          fill: AppColors.warningSoft,
-        ),
+        if (job.note.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Pill(
+            job.note,
+            icon: Icons.sticky_note_2_rounded,
+            color: AppColors.warning,
+            fill: AppColors.warningSoft,
+          ),
+        ],
       ],
     ),
   );
 }
 
-/// TODO(jobs): capture and upload a real photo; the demo only marks it done.
+/// The demo only marks the photo done; with a server it is taken and uploaded.
 class _PhotoTile extends StatelessWidget {
   const _PhotoTile({
     required this.label,

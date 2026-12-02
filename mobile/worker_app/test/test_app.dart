@@ -15,6 +15,9 @@ final testToday = DateTime(2026, 11, 26);
 
 bool _fontLoaded = false;
 
+/// Loads Figtree for tests that build their own app.
+Future<void> loadAppFont(WidgetTester tester) => tester.runAsync(_loadFont);
+
 /// Loads Figtree so text is measured like it is on a phone.
 Future<void> _loadFont() async {
   if (_fontLoaded) return;

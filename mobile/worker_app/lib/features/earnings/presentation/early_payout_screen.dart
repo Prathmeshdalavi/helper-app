@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/network/backend.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/extras.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/ui.dart';
 import '../data/earnings_store.dart';
@@ -21,7 +23,25 @@ class _EarlyPayoutScreenState extends ConsumerState<EarlyPayoutScreen> {
   static const _step = 100;
   int? _amount;
 
+  Future<void> _withdraw(int amount) async {
+    final earnings = ref.read(earningsProvider.notifier);
+    if (ref.read(backendProvider) == null) {
+      final ok = earnings.withdrawEarly(amount);
+      setState(() => _amount = null);
+      toast(
+        context,
+        ok ? 'Request placed (demo)' : 'That amount is not available',
+      );
+      return;
+    }
+    final placed = await guard(context, () => earnings.requestEarly(amount));
+    if (!placed || !mounted) return;
+    setState(() => _amount = null);
+    toast(context, 'Request placed');
+  }
+
   void _confirm(int amount) {
+    final demo = ref.read(backendProvider) == null;
     showAppSheet<void>(
       context,
       builder: (sheet) => Column(
@@ -32,22 +52,17 @@ class _EarlyPayoutScreenState extends ConsumerState<EarlyPayoutScreen> {
             style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          const Text(
-            'It is taken out of your next payout. This is a demo: no money moves.',
-            style: TextStyle(color: AppColors.textMuted),
+          Text(
+            demo
+                ? 'It is taken out of your next payout. This is a demo: no money moves.'
+                : 'It is taken out of your next payout.',
+            style: const TextStyle(color: AppColors.textMuted),
           ),
           const SizedBox(height: 18),
           FilledButton(
             onPressed: () {
-              final ok = ref
-                  .read(earningsProvider.notifier)
-                  .withdrawEarly(amount);
               Navigator.pop(sheet);
-              setState(() => _amount = null);
-              toast(
-                context,
-                ok ? 'Request placed (demo)' : 'That amount is not available',
-              );
+              _withdraw(amount);
             },
             child: const Text('Confirm'),
           ),
@@ -60,7 +75,11 @@ class _EarlyPayoutScreenState extends ConsumerState<EarlyPayoutScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(earningsProvider);
     final limit = state.earlyLimit;
-    final amount = (_amount ?? limit).clamp(0, limit);
+    final picked = (_amount ?? limit).clamp(0, limit);
+    // The server pays out in steps of 50.
+    final amount = ref.watch(backendProvider) == null
+        ? picked
+        : picked - picked % 50;
     final linked = state.payoutAccount != null;
     return AppPage(
       title: 'Early payout',

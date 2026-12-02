@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Services beyond the eight on Home. Shown under "Explore more".
-/// TODO(catalog): replace with GET /catalog/categories.
+/// Bundled copy, shown until the server answers.
 class ExtraService {
   const ExtraService({
     required this.title,

@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/network/backend.dart';
 import '../../../core/utils/clock.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/art.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/ui.dart';
 import '../../auth/data/session.dart';
@@ -15,6 +17,8 @@ import '../../jobs/data/work_store.dart';
 import '../../jobs/domain/job.dart';
 import '../../rewards/data/rewards_store.dart';
 import '../../shifts/data/shift_store.dart';
+import '../../updates/data/demo_updates.dart';
+import '../../updates/data/updates_store.dart';
 import '../../support/presentation/sos_sheet.dart';
 import 'alert_carousel.dart';
 import 'home_tab_provider.dart';
@@ -22,9 +26,9 @@ import 'home_tab_provider.dart';
 class HomeTab extends ConsumerWidget {
   const HomeTab({super.key});
 
-  void _toggle(WidgetRef ref, bool online) {
+  void _toggle(BuildContext context, WidgetRef ref, bool online) {
     HapticFeedback.mediumImpact();
-    ref.read(workProvider.notifier).setOnline(online);
+    guard(context, () => ref.read(workProvider.notifier).setOnline(online));
   }
 
   @override
@@ -33,6 +37,12 @@ class HomeTab extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final coins = ref.watch(rewardsProvider);
     final today = ref.watch(todayProvider);
+    final bonus = ref.watch(backendProvider) == null
+        ? 'Weekend bonus: ₹300 extra for 6 jobs'
+        : watchNews(ref).updates
+              .where((u) => u.kind == UpdateKind.incentive)
+              .firstOrNull
+              ?.title;
 
     return SafeArea(
       bottom: false,
@@ -108,63 +118,70 @@ class HomeTab extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 18),
-          Pressable(
-            label: 'Weekend bonus. Open updates',
+          if (bonus != null)
+            Pressable(
+              label: 'Weekend bonus. Open updates',
 
-            onTap: () =>
-                ref.read(homeTabProvider.notifier).show(HomeTabId.updates),
+              onTap: () =>
+                  ref.read(homeTabProvider.notifier).show(HomeTabId.updates),
 
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-
-              margin: const EdgeInsets.only(bottom: 14),
-
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.lavenderDeep, AppColors.lavender],
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
                 ),
 
-                borderRadius: BorderRadius.circular(18),
-              ),
+                margin: const EdgeInsets.only(bottom: 14),
 
-              child: Row(
-                children: [
-                  Loop(
-                    duration: const Duration(milliseconds: 2400),
-
-                    builder: (context, t) => CoinIcon(size: 26, turn: t),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [AppColors.lavenderDeep, AppColors.lavender],
                   ),
 
-                  const SizedBox(width: 12),
+                  borderRadius: BorderRadius.circular(18),
+                ),
 
-                  const Expanded(
-                    child: Text(
-                      'Weekend bonus: ₹300 extra for 6 jobs',
+                child: Row(
+                  children: [
+                    Loop(
+                      duration: const Duration(milliseconds: 2400),
 
-                      maxLines: 1,
+                      builder: (context, t) => CoinIcon(size: 26, turn: t),
+                    ),
 
-                      overflow: TextOverflow.ellipsis,
+                    const SizedBox(width: 12),
 
-                      style: TextStyle(
-                        color: AppColors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
+                    Expanded(
+                      child: Text(
+                        bonus,
+
+                        maxLines: 1,
+
+                        overflow: TextOverflow.ellipsis,
+
+                        style: const TextStyle(
+                          color: AppColors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
                       ),
                     ),
-                  ),
 
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.white,
-                  ),
-                ],
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.white,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
 
           Reveal(
             index: 0,
-            child: _StatusCard(work: work, onChanged: (v) => _toggle(ref, v)),
+            child: _StatusCard(
+              work: work,
+              onChanged: (v) => _toggle(context, ref, v),
+            ),
           ),
           if (work.active != null) ...[
             const SizedBox(height: 14),

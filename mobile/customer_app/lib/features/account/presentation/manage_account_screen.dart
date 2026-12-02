@@ -108,7 +108,6 @@ class ManageAccountScreen extends ConsumerWidget {
                     label: 'Log out',
                     color: premiumRed,
                     onPressed: () {
-                      // TODO(auth): also clear tokens and call POST /auth/logout.
                       ref.read(sessionProvider.notifier).signOut();
                       Navigator.of(ctx).pop();
                       context.go(Routes.login);

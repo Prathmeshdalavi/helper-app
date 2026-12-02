@@ -1,4 +1,4 @@
-/// Help articles. TODO(support): replace with GET /support/faq.
+/// Help articles. Bundled copy, shown until the server answers.
 class Faq {
   const Faq(this.question, this.answer, {this.action});
 

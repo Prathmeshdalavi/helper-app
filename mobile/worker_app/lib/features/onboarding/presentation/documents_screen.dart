@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/media/photo_picker.dart';
+import '../../../core/network/backend.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/ui.dart';
 import '../../earnings/data/earnings_store.dart';
 import '../data/kyc_store.dart';
@@ -15,6 +18,20 @@ class DocumentsScreen extends ConsumerWidget {
   const DocumentsScreen({super.key, this.onboarding = false});
 
   final bool onboarding;
+
+  Future<void> _send(BuildContext context, WidgetRef ref, KycDoc doc) async {
+    final kyc = ref.read(kycProvider.notifier);
+    final earnings = ref.read(earningsProvider.notifier);
+    final pick = ref.read(photoPickerProvider);
+    final sent = await guard(context, () async {
+      final photo = await pick();
+      if (photo == null) return;
+      await kyc.send(doc, photo);
+      if (doc == KycDoc.pan) await earnings.refresh();
+      if (context.mounted) toast(context, '${doc.title} sent for review');
+    });
+    if (!sent) await kyc.refresh();
+  }
 
   void _upload(BuildContext context, WidgetRef ref, KycDoc doc) {
     showAppSheet<void>(
@@ -47,6 +64,11 @@ class DocumentsScreen extends ConsumerWidget {
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: () {
+              if (ref.read(backendProvider) != null) {
+                Navigator.pop(sheet);
+                _send(context, ref, doc);
+                return;
+              }
               ref.read(kycProvider.notifier).upload(doc);
               if (doc == KycDoc.pan) {
                 ref.read(earningsProvider.notifier).addPan();

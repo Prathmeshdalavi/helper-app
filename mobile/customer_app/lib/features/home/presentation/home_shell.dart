@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../account/data/wallet_store.dart';
+import '../../booking/data/booking_store.dart';
+
 import '../../../app/app_theme.dart';
 import '../../account/presentation/account_tab.dart';
 import '../../account/presentation/offers_tab.dart';
@@ -49,7 +52,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               child: _BottomBar(
                 tabs: _tabs,
                 index: index,
-                onChanged: (i) => ref.read(homeTabProvider.notifier).show(i),
+                onChanged: (i) {
+                  ref.read(homeTabProvider.notifier).show(i);
+                  // Visits and money may have changed since they were loaded.
+                  ref.read(bookingStoreProvider.notifier).refresh();
+                  ref.read(walletProvider.notifier).refresh();
+                  ref.read(serverExpertsProvider.notifier).refresh();
+                },
               ),
             ),
           ),

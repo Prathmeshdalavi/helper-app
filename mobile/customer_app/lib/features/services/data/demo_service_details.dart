@@ -1,7 +1,7 @@
 import '../domain/service_detail.dart';
 
 /// Demo detail content keyed by [ServiceCategory.id].
-/// TODO(catalog): replace with GET /catalog/categories/{id}.
+/// Bundled copy, shown until the server answers.
 abstract final class DemoServiceDetails {
   static ServiceDetail? byId(String id) => _all[id];
 

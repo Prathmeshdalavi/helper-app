@@ -39,6 +39,21 @@ class _PaymentOptionsScreenState extends ConsumerState<PaymentOptionsScreen> {
   void _pay() =>
       context.pushReplacement(Routes.paymentStatus, extra: widget.topUp);
 
+  /// Pays with the chosen app, or with the typed UPI id.
+  void _payByUpi() {
+    final choice = ref.read(paymentMethodProvider.notifier);
+    if (_upiId) {
+      final id = _upiController.text.trim();
+      choice.select(PaymentMethod('${PaymentMethod.upiIdPrefix}$id', 'UPI'));
+    } else if (!upiApps.any(
+          (a) => a.id == ref.read(paymentMethodProvider).id,
+        ) &&
+        widget.topUp != null) {
+      choice.select(upiApps.first);
+    }
+    _pay();
+  }
+
   void _confirmWallet(double total, double balance) {
     showPremiumSheet<void>(
       context,
@@ -163,7 +178,9 @@ class _PaymentOptionsScreenState extends ConsumerState<PaymentOptionsScreen> {
                         const SizedBox(height: 14),
                         PrimaryButton(
                           label: 'Pay ₹${total.toStringAsFixed(2)}',
-                          onPressed: (!_upiId || _upiIdValid) ? _pay : null,
+                          onPressed: (!_upiId || _upiIdValid)
+                              ? _payByUpi
+                              : null,
                         ),
                         const SizedBox(height: 10),
                         SecondaryButton(

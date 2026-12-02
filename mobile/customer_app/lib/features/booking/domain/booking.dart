@@ -54,13 +54,27 @@ class Expert {
     required this.name,
     required this.rating,
     this.phone = '+91 98765 43210',
+    this.id = '',
   });
 
   final String name;
   final double rating;
   final String phone;
 
-  String get initial => name.substring(0, 1);
+  /// The server's id; empty for demo experts.
+  final String id;
+
+  /// A new expert has no rating yet.
+  String get ratingLabel => rating > 0 ? rating.toString() : 'New';
+
+  String get initial => name.isEmpty ? 'H' : name.substring(0, 1);
+
+  factory Expert.fromJson(Map<String, dynamic> json) => Expert(
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? 'Your expert',
+    rating: (json['rating'] as num?)?.toDouble() ?? 0,
+    phone: json['phone'] as String? ?? '',
+  );
 }
 
 /// What the customer picked, before paying.
@@ -74,6 +88,7 @@ class BookingDraft {
     this.instant = false,
     this.etaMinutes,
     this.expertName,
+    this.expertId,
   });
 
   final String serviceTitle;
@@ -88,6 +103,7 @@ class BookingDraft {
 
   /// A specific helper chosen on the Instant screen, if any.
   final String? expertName;
+  final String? expertId;
 
   Bill get bill => Bill(service: price, original: originalPrice);
 
@@ -112,9 +128,18 @@ class Booking {
     this.arrivedAt,
     this.startedAt,
     this.extraStar = false,
+    this._code,
+    this.cancelFee,
   });
 
   final String id;
+  final String? _code;
+
+  /// The short number shown to people, e.g. "HC1002".
+  String get code => _code ?? id;
+
+  /// What cancelling now would cost, as the server sees it.
+  final double? cancelFee;
   final BookingDraft draft;
   final Address address;
   final BookingStatus status;
@@ -136,6 +161,57 @@ class Booking {
 
   /// The customer gave the optional "extra mile" star.
   final bool extraStar;
+
+  factory Booking.fromJson(Map<String, dynamic> json) {
+    final draft = json['draft'] as Map<String, dynamic>;
+    final address = json['address'] as Map<String, dynamic>;
+    final expert = json['expert'] as Map<String, dynamic>?;
+    final cancellation = json['cancellation'] as Map<String, dynamic>?;
+    DateTime? time(Object? value) =>
+        value == null ? null : DateTime.parse(value as String).toLocal();
+    int whole(Object? value) => (value as num?)?.round() ?? 0;
+    return Booking(
+      id: json['id'] as String,
+      code: json['code'] as String?,
+      draft: BookingDraft(
+        serviceTitle: draft['serviceTitle'] as String,
+        start: time(draft['start'])!,
+        minutes: whole(draft['minutes']),
+        price: whole(draft['price']),
+        originalPrice: whole(draft['originalPrice']),
+        instant: draft['instant'] == true,
+        etaMinutes: (draft['etaMinutes'] as num?)?.round(),
+        expertName: draft['expertName'] as String?,
+      ),
+      address: Address(
+        id: '',
+        label: address['label'] as String? ?? '',
+        line1: address['line1'] as String? ?? '',
+        line2: address['line2'] as String? ?? '',
+      ),
+      status: switch (json['appStatus']) {
+        'arrived' => BookingStatus.arrived,
+        'inProgress' => BookingStatus.inProgress,
+        'aboutToEnd' => BookingStatus.aboutToEnd,
+        'completed' => BookingStatus.completed,
+        'cancelled' => BookingStatus.cancelled,
+        _ => BookingStatus.confirmed,
+      },
+      paidWith: json['paidWith'] as String? ?? '',
+      checkInOtp: json['checkInOtp'] as String? ?? '',
+      checkOutOtp: json['checkOutOtp'] as String? ?? '',
+      createdAt: time(json['createdAt'])!,
+      expert: expert == null ? null : Expert.fromJson(expert),
+      rating: (json['rating'] as num?)?.round(),
+      extraStar: json['extraStar'] == true,
+      favourited: json['favourited'] == true,
+      extraMinutes: whole(json['extraMinutes']),
+      extraPaid: whole(json['extraPaid']),
+      arrivedAt: time(json['arrivedAt']),
+      startedAt: time(json['startedAt']),
+      cancelFee: (cancellation?['fee'] as num?)?.toDouble(),
+    );
+  }
 
   Bill get bill => draft.bill;
   int get totalMinutes => draft.minutes + extraMinutes;
@@ -164,6 +240,8 @@ class Booking {
     bool? extraStar,
   }) => Booking(
     id: id,
+    code: _code,
+    cancelFee: cancelFee,
     draft: draft,
     address: address,
     status: status ?? this.status,

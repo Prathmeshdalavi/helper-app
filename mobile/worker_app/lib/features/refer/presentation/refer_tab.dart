@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/art.dart';
 import '../../../shared/widgets/motion.dart';
@@ -17,6 +19,7 @@ class ReferTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final referrals = ref.watch(referProvider);
     final session = ref.watch(sessionProvider);
+    final demo = ref.watch(backendProvider) == null;
     final code = 'HER-${session.expertId.substring(3)}';
     return SafeArea(
       bottom: false,
@@ -81,73 +84,75 @@ class ReferTab extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SectionTitle('Top referrers near you'),
+                // Made-up people, so only the demo shows them.
+                if (demo) const SectionTitle('Top referrers near you'),
 
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                if (demo)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
 
-                  clipBehavior: Clip.none,
+                    clipBehavior: Clip.none,
 
-                  child: Row(
-                    children: [
-                      // Made-up people for the demo.
+                    child: Row(
+                      children: [
+                        // Made-up people for the demo.
 
-                      for (final (i, (name, area, amount)) in const [
-                        ('Asha', 'Manpada', 15000),
+                        for (final (i, (name, area, amount)) in const [
+                          ('Asha', 'Manpada', 15000),
 
-                        ('Farida', 'Kolshet', 12500),
+                          ('Farida', 'Kolshet', 12500),
 
-                        ('Sunita', 'Waghbil', 10000),
-                      ].indexed)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 12),
+                          ('Sunita', 'Waghbil', 10000),
+                        ].indexed)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
 
-                          child: SizedBox(
-                            width: 118,
+                            child: SizedBox(
+                              width: 118,
 
-                            child: AppCard(
-                              padding: const EdgeInsets.all(12),
+                              child: AppCard(
+                                padding: const EdgeInsets.all(12),
 
-                              child: Column(
-                                children: [
-                                  ExpertAvatar(
-                                    size: 48,
-                                    seed: i + 1,
-                                    label: '$name picture',
-                                  ),
-
-                                  const SizedBox(height: 6),
-
-                                  Text(
-                                    name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+                                child: Column(
+                                  children: [
+                                    ExpertAvatar(
+                                      size: 48,
+                                      seed: i + 1,
+                                      label: '$name picture',
                                     ),
-                                  ),
 
-                                  Text(
-                                    area,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textMuted,
-                                    ),
-                                  ),
+                                    const SizedBox(height: 6),
 
-                                  Text(
-                                    rupees(amount),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.success,
+                                    Text(
+                                      name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                                  ),
-                                ],
+
+                                    Text(
+                                      area,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+
+                                    Text(
+                                      rupees(amount),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.success,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
 
                 const SectionTitle('How it works'),
                 const MenuCard(
@@ -208,6 +213,32 @@ class _AddFriendState extends ConsumerState<_AddFriend> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
   String? _error;
+  bool _sending = false;
+
+  Future<void> _invite() async {
+    final referrals = ref.read(referProvider.notifier);
+    final name = _name.text.trim();
+    String? error;
+    if (ref.read(backendProvider) == null) {
+      if (!referrals.add(name, _phone.text)) {
+        error = 'You already invited this number';
+      }
+    } else {
+      setState(() => _sending = true);
+      try {
+        await referrals.invite(name, _phone.text);
+      } on AppException catch (e) {
+        error = e.message;
+      }
+      if (!mounted) return;
+      setState(() => _sending = false);
+    }
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.pop(context);
+  }
 
   @override
   void initState() {
@@ -234,9 +265,11 @@ class _AddFriendState extends ConsumerState<_AddFriend> {
           style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
-        const Text(
-          'Ask her first. Demo only: no message is sent.',
-          style: TextStyle(color: AppColors.textMuted),
+        Text(
+          ref.watch(backendProvider) == null
+              ? 'Ask her first. Demo only: no message is sent.'
+              : 'Ask her first. We send her an invite.',
+          style: const TextStyle(color: AppColors.textMuted),
         ),
         const SizedBox(height: 14),
         TextField(
@@ -264,17 +297,7 @@ class _AddFriendState extends ConsumerState<_AddFriend> {
           ),
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: valid
-              ? () {
-                  if (ref
-                      .read(referProvider.notifier)
-                      .add(_name.text.trim(), _phone.text)) {
-                    Navigator.pop(context);
-                  } else {
-                    setState(() => _error = 'You already invited this number');
-                  }
-                }
-              : null,
+          onPressed: valid && !_sending ? _invite : null,
           child: const Text('Add invite'),
         ),
       ],

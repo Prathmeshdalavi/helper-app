@@ -20,13 +20,15 @@ final dioProvider = Provider<Dio>((ref) {
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) async {
-        final token = await tokens.readAccessToken();
+        // Sign-in endpoints are public; an expired token would get them refused.
+        final token = options.path.startsWith('/auth/')
+            ? null
+            : await tokens.readAccessToken();
         if (token != null) {
           options.headers['Authorization'] = 'Bearer $token';
         }
         handler.next(options);
       },
-      // TODO(auth): on 401, refresh the token once and retry the request.
     ),
   );
   return dio;

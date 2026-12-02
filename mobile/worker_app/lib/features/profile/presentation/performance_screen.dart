@@ -10,7 +10,7 @@ import '../../../core/utils/clock.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/extras.dart';
 import '../../../shared/widgets/ui.dart';
-import '../data/ratings.dart';
+import '../data/ratings_store.dart';
 
 class PerformanceScreen extends ConsumerStatefulWidget {
   const PerformanceScreen({super.key});
@@ -26,7 +26,8 @@ class _PerformanceScreenState extends ConsumerState<PerformanceScreen> {
   Widget build(BuildContext context) {
     final today = ref.watch(todayProvider);
     final month = DateTime(today.year, today.month - _back);
-    final rating = monthRatings[_back];
+    final ratings = watchRatings(ref);
+    final rating = ratings[_back.clamp(0, ratings.length - 1)];
     final most = rating.counts.fold(1, math.max);
     const title = TextStyle(fontSize: 17, fontWeight: FontWeight.w700);
     return AppPage(
@@ -42,7 +43,7 @@ class _PerformanceScreenState extends ConsumerState<PerformanceScreen> {
             children: [
               Pager(
                 label: '${monthNames[month.month - 1]} ${month.year}',
-                onPrevious: _back < monthRatings.length - 1
+                onPrevious: _back < ratings.length - 1
                     ? () => setState(() => _back++)
                     : null,
                 onNext: _back > 0 ? () => setState(() => _back--) : null,

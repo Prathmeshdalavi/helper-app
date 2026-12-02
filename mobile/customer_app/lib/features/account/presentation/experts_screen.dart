@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
 import '../../../shared/widgets/premium.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../booking/data/booking_store.dart';
 import '../../home/presentation/home_tab_provider.dart';
 import '../../home/presentation/widgets/common.dart';
@@ -110,7 +111,7 @@ class ExpertTile extends ConsumerWidget {
                     ),
                     const SizedBox(width: 3),
                     Text(
-                      '${e.rating} · ${entry.visits} visit${entry.visits == 1 ? '' : 's'}',
+                      '${e.ratingLabel} · ${entry.visits} visit${entry.visits == 1 ? '' : 's'}',
                       style: const TextStyle(
                         fontSize: 12.5,
                         color: AppInk.muted,
@@ -125,9 +126,12 @@ class ExpertTile extends ConsumerWidget {
             button: true,
             label: entry.favourite ? 'Remove favourite' : 'Add favourite',
             child: Pressable(
-              onTap: () => ref
-                  .read(bookingStoreProvider.notifier)
-                  .setExpertFavourite(e.name, !entry.favourite),
+              onTap: () => guard(
+                context,
+                () => ref
+                    .read(bookingStoreProvider.notifier)
+                    .toggleExpert(e, !entry.favourite),
+              ),
               scale: 0.9,
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),

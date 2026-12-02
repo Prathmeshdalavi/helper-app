@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/network/backend.dart';
 import '../../../core/utils/format.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/ui.dart';
 import '../data/shop_store.dart';
@@ -13,7 +15,20 @@ import 'product_art.dart';
 class ShopScreen extends ConsumerWidget {
   const ShopScreen({super.key});
 
+  Future<void> _place(
+    BuildContext context,
+    WidgetRef ref,
+    ShopItem item,
+  ) async {
+    final placed = await guard(
+      context,
+      () => ref.read(ordersProvider.notifier).place(item),
+    );
+    if (placed && context.mounted) toast(context, '${item.name} ordered');
+  }
+
   void _confirm(BuildContext context, WidgetRef ref, ShopItem item) {
+    final demo = ref.read(backendProvider) == null;
     showAppSheet<void>(
       context,
       builder: (sheet) => Column(
@@ -28,13 +43,20 @@ class ShopScreen extends ConsumerWidget {
           Text(item.about, style: const TextStyle(color: AppColors.textMuted)),
           const SizedBox(height: 12),
           ValueRow('Taken from next payout', rupees(item.price), bold: true),
-          const Text(
-            'Collect it from your hub. Demo only: nothing is ordered.',
-            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+          Text(
+            demo
+                ? 'Collect it from your hub. Demo only: nothing is ordered.'
+                : 'Collect it from your hub.',
+            style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
           ),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: () {
+              if (!demo) {
+                Navigator.pop(sheet);
+                _place(context, ref, item);
+                return;
+              }
               final ok = ref.read(ordersProvider.notifier).order(item);
               Navigator.pop(sheet);
               toast(
@@ -54,6 +76,7 @@ class ShopScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ordered = ref.watch(ordersProvider);
+    final catalog = ref.watch(shopCatalogProvider);
     return AppPage(
       title: 'HerCare shop',
       children: [
@@ -107,7 +130,7 @@ class ShopScreen extends ConsumerWidget {
         for (final section in ShopSection.values) ...[
           SectionTitle(section.title),
           _Grid(
-            items: shopItems.where((i) => i.section == section).toList(),
+            items: catalog.where((i) => i.section == section).toList(),
             ordered: ordered,
             onBuy: (item) => _confirm(context, ref, item),
           ),

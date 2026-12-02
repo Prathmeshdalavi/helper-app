@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_theme.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../home/presentation/widgets/common.dart';
+import '../../../shared/widgets/guard.dart';
 import '../data/booking_store.dart';
 import '../domain/booking.dart';
 
@@ -42,10 +43,24 @@ class _RatingSheetState extends ConsumerState<_RatingSheet> {
 
   static const _labels = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 
-  void _submit() {
-    final store = ref.read(bookingStoreProvider.notifier);
-    store.rate(widget.booking.id, stars: _stars, extraStar: _extra);
-    store.favourite(widget.booking.id, _favourite);
+  bool _sending = false;
+
+  Future<void> _submit() async {
+    if (_sending) return;
+    _sending = true;
+    final ok = await guard(
+      context,
+      () => ref
+          .read(bookingStoreProvider.notifier)
+          .rate(
+            widget.booking.id,
+            stars: _stars,
+            extraStar: _extra,
+            favourite: _favourite,
+          ),
+    );
+    _sending = false;
+    if (!ok || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop(true);
     if (_favourite && !widget.booking.favourited) {
