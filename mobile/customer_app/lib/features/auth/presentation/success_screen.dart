@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/network/backend.dart';
 import '../data/session.dart';
 import '../domain/auth_args.dart';
 
@@ -28,7 +29,8 @@ class _SuccessScreenState extends ConsumerState<SuccessScreen> {
     _timer = Timer(const Duration(milliseconds: 2600), () {
       if (!mounted) return;
       final args = widget.args;
-      if (args != null) {
+      // With a server the OTP screen has already signed us in.
+      if (args != null && ref.read(backendProvider) == null) {
         ref
             .read(sessionProvider.notifier)
             .signIn(name: args.name, phone: args.phone);

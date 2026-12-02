@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../shared/widgets/guard.dart';
 import '../data/auth_repository.dart';
 import '../domain/auth_args.dart';
 import 'widgets/brand_wordmark.dart';
@@ -45,14 +46,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     FocusScope.of(context).unfocus();
     final phone = _controller.text;
     setState(() => _loading = true);
-    final name = await ref.read(authRepositoryProvider).lookupName(phone);
+    ({bool registered, String? name})? account;
+    await guard(context, () async {
+      account = await ref.read(authRepositoryProvider).lookup(phone);
+    });
     if (!mounted) return;
     setState(() => _loading = false);
+    final found = account;
+    if (found == null) return;
     // Existing users verify with OTP; new users create an account first.
-    if (name != null) {
+    if (found.registered) {
       context.push(
         Routes.otp,
-        extra: AuthArgs(phone: phone, name: name),
+        extra: AuthArgs(phone: phone, name: found.name),
       );
     } else {
       context.push(

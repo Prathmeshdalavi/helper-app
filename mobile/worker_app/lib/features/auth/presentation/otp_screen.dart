@@ -6,7 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/code_field.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/ui.dart';
 import '../../onboarding/data/kyc_store.dart';
 import '../data/auth_repository.dart';
@@ -56,6 +59,10 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   Future<void> _verify() async {
     if (_verifying) return;
     setState(() => _verifying = true);
+    if (ref.read(backendProvider) != null) {
+      await _verifyOnServer();
+      return;
+    }
     final repo = ref.read(authRepositoryProvider);
     final phone = widget.args.phone;
     final ok = await repo.verifyOtp(phone, _code.text);
@@ -77,6 +84,30 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
       context.go(Routes.home);
     } else {
       ref.read(sessionProvider.notifier).signIn(phone: phone);
+      context.go(Routes.language, extra: true);
+    }
+  }
+
+  Future<void> _verifyOnServer() async {
+    FocusScope.of(context).unfocus();
+    final session = ref.read(sessionProvider.notifier);
+    try {
+      await session.verifyOtp(widget.args.phone, _code.text);
+    } on AppException catch (e) {
+      if (!mounted) return;
+      final wrong = e.code == 'OTP_INVALID';
+      _code.clear();
+      setState(() {
+        _verifying = false;
+        _wrong = wrong;
+      });
+      if (!wrong) toast(context, e.message);
+      return;
+    }
+    if (!mounted) return;
+    if (ref.read(sessionProvider).profileComplete) {
+      context.go(Routes.home);
+    } else {
       context.go(Routes.language, extra: true);
     }
   }
@@ -134,7 +165,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                   onPressed: () {
                     _code.clear();
                     setState(_startTimer);
-                    ref.read(authRepositoryProvider).sendOtp(widget.args.phone);
+                    guard(
+                      context,
+                      () => ref
+                          .read(authRepositoryProvider)
+                          .sendOtp(widget.args.phone),
+                    );
                   },
                   child: const Text('Resend OTP'),
                 ),

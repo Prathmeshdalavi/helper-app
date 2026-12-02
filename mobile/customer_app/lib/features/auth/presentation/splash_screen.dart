@@ -1,29 +1,32 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../data/session.dart';
 import 'widgets/brand_wordmark.dart';
 
 /// Solid brand-colour splash, then on to login.
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashScreenState extends ConsumerState<SplashScreen> {
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    // TODO(auth): if a token exists in TokenStorage, go straight to home.
-    _timer = Timer(const Duration(milliseconds: 1800), () {
-      if (mounted) context.go(Routes.login);
+    final restored = ref.read(sessionProvider.notifier).restore();
+    _timer = Timer(const Duration(milliseconds: 1800), () async {
+      final signedIn = await restored;
+      if (mounted) context.go(signedIn ? Routes.home : Routes.login);
     });
   }
 

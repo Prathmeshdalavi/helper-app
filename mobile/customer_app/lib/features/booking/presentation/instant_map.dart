@@ -8,7 +8,13 @@ import '../data/demo_instant.dart';
 /// A calm, painted street map with the customer's pin and nearby helpers.
 /// It is artwork, not real map data.
 class InstantMap extends StatefulWidget {
-  const InstantMap({super.key, required this.selected});
+  const InstantMap({
+    super.key,
+    required this.selected,
+    this.helpers = DemoInstant.helpers,
+  });
+
+  final List<InstantHelper> helpers;
 
   final InstantHelper selected;
 
@@ -64,9 +70,9 @@ class _InstantMapState extends State<InstantMap>
                 ),
               ),
             ),
-            for (final h in DemoInstant.helpers.where((h) => !h.isBest))
+            for (final h in widget.helpers.where((h) => !h.isBest))
               _marker(h, at(h.mapX, h.mapY)),
-            _marker(DemoInstant.helpers.first, at(0.30, 0.66)),
+            _marker(widget.helpers.first, at(0.30, 0.66)),
           ],
         );
       },

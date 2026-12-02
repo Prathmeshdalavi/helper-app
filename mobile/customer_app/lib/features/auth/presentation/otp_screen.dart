@@ -1,11 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
+import '../data/auth_repository.dart';
+import '../data/session.dart';
 import '../domain/auth_args.dart';
 import '../../../shared/widgets/auth_backdrop.dart';
 import 'widgets/brand_wordmark.dart';
@@ -14,16 +19,16 @@ import '../../../shared/widgets/glow_badge.dart';
 const _otpLength = 4;
 const _resendSeconds = 15;
 
-class OtpScreen extends StatefulWidget {
+class OtpScreen extends ConsumerStatefulWidget {
   const OtpScreen({super.key, required this.args});
 
   final AuthArgs args;
 
   @override
-  State<OtpScreen> createState() => _OtpScreenState();
+  ConsumerState<OtpScreen> createState() => _OtpScreenState();
 }
 
-class _OtpScreenState extends State<OtpScreen> {
+class _OtpScreenState extends ConsumerState<OtpScreen> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
   Timer? _timer;
@@ -39,6 +44,15 @@ class _OtpScreenState extends State<OtpScreen> {
     super.initState();
     _controller.addListener(_onChanged);
     _startTimer();
+    _sendCode();
+  }
+
+  Future<void> _sendCode() async {
+    try {
+      await ref.read(authRepositoryProvider).sendOtp(widget.args.phone);
+    } on AppException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
   }
 
   void _startTimer() {
@@ -61,27 +75,50 @@ class _OtpScreenState extends State<OtpScreen> {
     if (_verifying) return;
     setState(() => _verifying = true);
     FocusScope.of(context).unfocus();
-    // TODO(auth): call POST /auth/verify-otp. Demo: any code except 0000 works.
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    var args = widget.args;
+    String? failure;
+    if (ref.read(backendProvider) == null) {
+      // Demo: any code except 0000 works.
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (_controller.text == '0000') {
+        failure = 'Incorrect OTP. Please try again.';
+      }
+    } else {
+      try {
+        final name = await ref
+            .read(sessionProvider.notifier)
+            .verifyOtp(args, _controller.text);
+        args = AuthArgs(
+          phone: args.phone,
+          name: name,
+          email: args.email,
+          isNewUser: args.isNewUser,
+        );
+      } on AppException catch (e) {
+        failure = e.code == 'OTP_INVALID'
+            ? 'Incorrect OTP. Please try again.'
+            : e.message;
+      }
+    }
     if (!mounted) return;
-    if (_controller.text == '0000') {
+    if (failure != null) {
       // Clear first: the controller listener resets the error state.
       _controller.clear();
       setState(() {
         _verifying = false;
-        _error = 'Incorrect OTP. Please try again.';
+        _error = failure;
       });
       _focus.requestFocus();
       return;
     }
-    context.go(Routes.success, extra: widget.args);
+    context.go(Routes.success, extra: args);
   }
 
   void _resend() {
-    // TODO(auth): call POST /auth/send-otp.
     _controller.clear();
     _startTimer();
     _focus.requestFocus();
+    _sendCode();
   }
 
   @override

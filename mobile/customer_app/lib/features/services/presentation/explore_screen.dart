@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_theme.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../booking/presentation/book_sheet.dart';
-import '../data/demo_extra_services.dart';
+import '../data/catalog.dart';
 
 /// "Explore more services": everything beyond the eight on Home.
 class ExploreScreen extends ConsumerWidget {
@@ -12,6 +12,7 @@ class ExploreScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final extras = ref.watch(catalogProvider).extras;
     return PremiumScope(
       child: Scaffold(
         backgroundColor: AppInk.canvas,
@@ -25,7 +26,7 @@ class ExploreScreen extends ConsumerWidget {
               Expanded(
                 child: GridView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                  itemCount: DemoExtraServices.all.length,
+                  itemCount: extras.length,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     mainAxisSpacing: 12,
@@ -33,7 +34,7 @@ class ExploreScreen extends ConsumerWidget {
                     mainAxisExtent: 168,
                   ),
                   itemBuilder: (context, i) {
-                    final s = DemoExtraServices.all[i];
+                    final s = extras[i];
                     return AppCard(
                       onTap: () =>
                           showBookSheet(context, ref, service: s.title),

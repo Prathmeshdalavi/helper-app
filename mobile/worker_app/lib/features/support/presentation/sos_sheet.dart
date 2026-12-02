@@ -1,16 +1,31 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/ui.dart';
 
-/// Emergency options. TODO(safety): dial the numbers, share live location and
-/// alert the safety desk. The demo only says what would happen.
+/// Emergency options. With a server, choosing one records an alert for the
+/// safety desk. TODO(safety): dial the numbers and share live location.
 Future<void> showSosSheet(BuildContext context) => showAppSheet<void>(
   context,
   builder: (sheet) {
-    void act(String message) {
+    final backend = ProviderScope.containerOf(context).read(backendProvider);
+
+    Future<void> act(String demo, String then) async {
       Navigator.pop(sheet);
-      toast(context, message);
+      if (backend == null) {
+        toast(context, demo);
+        return;
+      }
+      var message = 'Safety desk alerted. $then';
+      try {
+        await backend.post('/experts/me/sos', <String, dynamic>{});
+      } on AppException {
+        message = 'Alert not sent. Call 112 now.';
+      }
+      if (context.mounted) toast(context, message);
     }
 
     return Column(
@@ -21,9 +36,9 @@ Future<void> showSosSheet(BuildContext context) => showAppSheet<void>(
           style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
-        const Text(
-          'Demo only: nothing is sent or dialled yet.',
-          style: TextStyle(color: AppColors.textMuted),
+        Text(
+          backend == null ? 'Demo only: nothing is sent or dialled yet.' : 'Choosing an option alerts the HerCare safety desk. Calls are not dialled from the app yet.',
+          style: const TextStyle(color: AppColors.textMuted),
         ),
         const SizedBox(height: 10),
         AppRow(
@@ -31,21 +46,27 @@ Future<void> showSosSheet(BuildContext context) => showAppSheet<void>(
           title: 'Call police (112)',
           color: AppColors.danger,
           fill: AppColors.dangerSoft,
-          onTap: () => act('Would call 112 (demo)'),
+          onTap: () => act('Would call 112 (demo)', 'Dial 112 now.'),
         ),
         AppRow(
           icon: Icons.support_agent_rounded,
           title: 'Call HerCare safety desk',
           color: AppColors.danger,
           fill: AppColors.dangerSoft,
-          onTap: () => act('Would call the safety desk (demo)'),
+          onTap: () => act(
+            'Would call the safety desk (demo)',
+            'Keep your phone with you.',
+          ),
         ),
         AppRow(
           icon: Icons.share_location_rounded,
           title: 'Share my live location',
           color: AppColors.danger,
           fill: AppColors.dangerSoft,
-          onTap: () => act('Would share your location (demo)'),
+          onTap: () => act(
+            'Would share your location (demo)',
+            'Live location is not shared yet.',
+          ),
         ),
       ],
     );

@@ -7,14 +7,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../account/data/address_store.dart';
 import '../../account/data/wallet_store.dart';
 import '../data/booking_store.dart';
+import '../data/payments.dart';
 import '../domain/when.dart';
 
 /// "We're confirming your payment". Moves on by itself.
-/// TODO(payments): wait for the payment gateway result instead of a timer.
 class PaymentStatusScreen extends ConsumerStatefulWidget {
   const PaymentStatusScreen({super.key, this.wait, this.topUp});
 
@@ -35,7 +37,45 @@ class _PaymentStatusScreenState extends ConsumerState<PaymentStatusScreen> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(widget.wait ?? const Duration(milliseconds: 2600), _succeed);
+    if (ref.read(backendProvider) == null) {
+      _timer = Timer(
+        widget.wait ?? const Duration(milliseconds: 2600),
+        _succeed,
+      );
+    } else {
+      Future.microtask(_payOnServer);
+    }
+  }
+
+  Future<void> _payOnServer() async {
+    final backend = ref.read(backendProvider)!;
+    final method = ref.read(paymentMethodProvider);
+    final topUp = widget.topUp;
+    try {
+      if (topUp != null) {
+        final paid = await ref
+            .read(walletProvider.notifier)
+            .addMoney(backend, topUp, paymentBody(method));
+        if (!mounted) return;
+        if (!paid) return _fail();
+        toast(context, 'Added ${rupees(topUp)} to your wallet');
+        context.pop();
+        return;
+      }
+      final draft = ref.read(draftProvider);
+      if (draft == null) return;
+      final booking = await ref
+          .read(bookingStoreProvider.notifier)
+          .checkout(draft, method);
+      if (!mounted) return;
+      if (booking == null) return _fail();
+      ref.read(draftProvider.notifier).clear();
+      context.pushReplacement(Routes.bookingDetail(booking.id));
+    } on AppException catch (e) {
+      if (!mounted) return;
+      toast(context, e.message);
+      _fail();
+    }
   }
 
   @override
@@ -142,7 +182,7 @@ class _PaymentStatusScreenState extends ConsumerState<PaymentStatusScreen> {
                           onPressed: () => context.go(Routes.home),
                         ),
                       ),
-                      if (kDebugMode)
+                      if (kDebugMode && ref.read(backendProvider) == null)
                         TextButton(
                           onPressed: _fail,
                           child: const Text('Debug: simulate failure'),

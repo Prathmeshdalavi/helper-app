@@ -6,6 +6,7 @@ import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
 import '../../home/presentation/widgets/common.dart';
 import '../data/booking_store.dart';
+import '../data/availability.dart';
 import '../data/demo_schedule.dart';
 import '../domain/booking.dart';
 
@@ -48,6 +49,9 @@ class _ScheduleBodyState extends ConsumerState<_ScheduleBody> {
   int _day = 0;
   DurationOption? _duration;
   DayPart _part = DayPart.morning;
+
+  /// Until the customer picks, show the first part of the day with slots.
+  bool _autoPart = false;
   TimeSlot? _slot;
 
   static const _weekdays = [
@@ -68,11 +72,7 @@ class _ScheduleBodyState extends ConsumerState<_ScheduleBody> {
     setState(() {
       _day = i;
       _slot = null;
-      // Land on the first part of the day that still has slots.
-      _part = DayPart.values.firstWhere(
-        (p) => DemoSchedule.slotsFor(_days[i], _now, p).isNotEmpty,
-        orElse: () => DayPart.morning,
-      );
+      _autoPart = true;
     });
   }
 
@@ -88,13 +88,15 @@ class _ScheduleBodyState extends ConsumerState<_ScheduleBody> {
         .set(
           BookingDraft(
             serviceTitle: ref.read(selectedServiceProvider),
-            start: DateTime(
-              day.year,
-              day.month,
-              day.day,
-              slot.minuteOfDay ~/ 60,
-              slot.minuteOfDay % 60,
-            ),
+            start:
+                slot.startAt ??
+                DateTime(
+                  day.year,
+                  day.month,
+                  day.day,
+                  slot.minuteOfDay ~/ 60,
+                  slot.minuteOfDay % 60,
+                ),
             minutes: d.minutes,
             price: d.price + slot.extra,
             originalPrice: d.originalPrice + slot.extra,
@@ -106,8 +108,15 @@ class _ScheduleBodyState extends ConsumerState<_ScheduleBody> {
   @override
   Widget build(BuildContext context) {
     final day = _days[_day];
-    final soldOut = DemoSchedule.soldOut(day, _now);
-    final slots = DemoSchedule.slotsFor(day, _now, _part);
+    final availability = watchSchedule(ref, day, _now);
+    if (_autoPart && !availability.loading) {
+      _part = DayPart.values.firstWhere(
+        (p) => availability.slotsFor(p).isNotEmpty,
+        orElse: () => DayPart.morning,
+      );
+    }
+    final soldOut = availability.soldOut;
+    final slots = availability.slotsFor(_part);
     final ready = _duration != null && _slot != null;
 
     return Scaffold(
@@ -157,6 +166,7 @@ class _ScheduleBodyState extends ConsumerState<_ScheduleBody> {
                           ),
                           const SizedBox(height: 10),
                           _DurationRow(
+                            durations: availability.durations,
                             selected: _duration,
                             enabled: !soldOut,
                             onPick: (d) => setState(() => _duration = d),
@@ -179,6 +189,7 @@ class _ScheduleBodyState extends ConsumerState<_ScheduleBody> {
                                     selected: _slot,
                                     onPart: (p) => setState(() {
                                       _part = p;
+                                      _autoPart = false;
                                       _slot = null;
                                     }),
                                     onSlot: (s) => setState(() => _slot = s),
@@ -402,11 +413,13 @@ class _Label extends StatelessWidget {
 
 class _DurationRow extends StatelessWidget {
   const _DurationRow({
+    required this.durations,
     required this.selected,
     required this.enabled,
     required this.onPick,
   });
 
+  final List<DurationOption> durations;
   final DurationOption? selected;
   final bool enabled;
   final ValueChanged<DurationOption> onPick;
@@ -418,10 +431,10 @@ class _DurationRow extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        itemCount: DemoSchedule.durations.length,
+        itemCount: durations.length,
         separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (context, i) {
-          final d = DemoSchedule.durations[i];
+          final d = durations[i];
           return _Chip(
             width: 88,
             enabled: enabled,

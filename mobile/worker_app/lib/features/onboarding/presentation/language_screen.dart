@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/ui.dart';
 import '../../auth/data/session.dart';
 
@@ -51,8 +52,10 @@ class LanguageScreen extends ConsumerWidget {
           children: [
             for (final (name, native) in languages)
               AppCard(
-                onTap: () =>
-                    ref.read(sessionProvider.notifier).setLanguage(name),
+                onTap: () => guard(
+                  context,
+                  () => ref.read(sessionProvider.notifier).setLanguage(name),
+                ),
                 color: name == selected ? AppColors.lavender : AppColors.card,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,

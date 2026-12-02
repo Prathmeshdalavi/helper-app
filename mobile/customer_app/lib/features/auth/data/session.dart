@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Who is signed in. In-memory for now.
-/// TODO(auth): hydrate from TokenStorage / GET /users/me on app start.
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
+import '../domain/auth_args.dart';
+
+/// Who is signed in.
 class Session {
   const Session({this.name, this.phone, this.email, this.gender});
 
@@ -15,6 +18,16 @@ class Session {
 
   /// 10 digit number without the country code.
   final String? phone;
+
+  factory Session.fromJson(Map<String, dynamic> user) {
+    final phone = user['phone']?.toString() ?? '';
+    return Session(
+      name: user['name'] as String?,
+      email: user['email'] as String?,
+      gender: user['gender'] as String?,
+      phone: phone.length > 10 ? phone.substring(phone.length - 10) : phone,
+    );
+  }
 
   bool get signedIn => phone != null;
 
@@ -34,20 +47,75 @@ class Session {
 
 class SessionNotifier extends Notifier<Session> {
   @override
-  Session build() => const Session();
+  Session build() {
+    ref.watch(backendProvider)?.onSessionExpired = () =>
+        state = const Session();
+    return const Session();
+  }
+
+  Backend? get _backend => ref.read(backendProvider);
 
   void signIn({String? name, required String phone}) =>
       state = Session(name: name, phone: phone);
 
-  void updateProfile({String? name, String? email, String? gender}) =>
+  /// Reopens a stored session. True when the user is signed in.
+  Future<bool> restore() async {
+    final backend = _backend;
+    if (backend == null || !await backend.hasSession()) return false;
+    try {
+      final user = await backend.get('/users/me');
+      state = Session.fromJson(user! as Map<String, dynamic>);
+      return true;
+    } on AppException catch (e) {
+      ref.read(loadErrorProvider.notifier).report(e);
+      return false;
+    }
+  }
+
+  /// Checks the code with the server and signs in. Returns the signed-in name.
+  /// Only called when there is a backend.
+  Future<String?> verifyOtp(AuthArgs args, String otp) async {
+    final backend = _backend!;
+    final data = await backend.post('/auth/verify-otp', {
+      'phone': args.phone,
+      'otp': otp,
+      if (args.name != null && args.name!.trim().isNotEmpty)
+        'name': args.name!.trim(),
+      if (args.email != null && args.email!.trim().isNotEmpty)
+        'email': args.email!.trim(),
+    }) as Map<String, dynamic>;
+    await backend.saveTokens(data);
+    state = Session.fromJson(data['user'] as Map<String, dynamic>);
+    return state.name;
+  }
+
+  Future<void> updateProfile({
+    String? name,
+    String? email,
+    String? gender,
+  }) async {
+    final backend = _backend;
+    if (backend == null) {
       state = Session(
         name: name ?? state.name,
         phone: state.phone,
         email: email ?? state.email,
         gender: gender ?? state.gender,
       );
+      return;
+    }
+    final user = await backend.patch('/users/me', {
+      'name': ?name,
+      'email': ?email,
+      'gender': ?gender,
+    });
+    state = Session.fromJson(user! as Map<String, dynamic>);
+  }
 
-  void signOut() => state = const Session();
+  void signOut() {
+    state = const Session();
+    _backend?.endSession();
+  }
 }
 
 final sessionProvider = NotifierProvider<SessionNotifier, Session>(

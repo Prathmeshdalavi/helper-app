@@ -1,3 +1,6 @@
+import '../../services/data/catalog.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,43 +9,12 @@ import '../../../shared/widgets/premium.dart';
 import '../../booking/presentation/rating_sheet.dart';
 import '../../home/presentation/widgets/common.dart';
 
-class _Offer {
-  const _Offer(this.code, this.title, this.detail, this.icon);
-
-  final String code;
-  final String title;
-  final String detail;
-  final IconData icon;
-}
-
-/// TODO(offers): replace with GET /offers.
-const _offers = [
-  _Offer(
-    'FIRST20',
-    '20% off your first booking',
-    'Applied automatically at checkout. Valid on any service.',
-    Icons.local_offer_rounded,
-  ),
-  _Offer(
-    'HABIT3',
-    '3 visits, one low price',
-    'Book three one-hour visits together and save on each.',
-    Icons.event_repeat_rounded,
-  ),
-  _Offer(
-    'WEEKDAY',
-    'Cheaper on weekday mornings',
-    'Visits between 7 and 11 am, Monday to Friday.',
-    Icons.wb_twilight_rounded,
-  ),
-];
-
 /// "Offers": codes to use and a way to earn more.
-class OffersTab extends StatelessWidget {
+class OffersTab extends ConsumerWidget {
   const OffersTab({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return PremiumScope(
       child: Container(
         color: AppInk.canvas,
@@ -61,7 +33,7 @@ class OffersTab extends StatelessWidget {
                 style: TextStyle(fontSize: 13.5, color: AppInk.muted),
               ),
               const SizedBox(height: 18),
-              for (final o in _offers) ...[
+              for (final o in ref.watch(catalogProvider).offers) ...[
                 _OfferCard(offer: o),
                 const SizedBox(height: 12),
               ],
@@ -127,7 +99,7 @@ class OffersTab extends StatelessWidget {
 class _OfferCard extends StatelessWidget {
   const _OfferCard({required this.offer});
 
-  final _Offer offer;
+  final Offer offer;
 
   @override
   Widget build(BuildContext context) {

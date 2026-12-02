@@ -1,8 +1,7 @@
 # HerExpert (HerCare worker app)
 
 The app HerCare experts use to go online, take jobs and see their pay.
-Everything runs on mock data; look for `TODO(...)` markers where the backend,
-camera, maps, calling and payments plug in.
+Look for `TODO(...)` markers where maps, calling and sharing still plug in.
 
 ## Run
 
@@ -10,10 +9,34 @@ camera, maps, calling and payments plug in.
 flutter pub get
 flutter analyze
 flutter test
-flutter run
 ```
 
-## Demo
+## Backend
+
+`main()` connects the app to the HerCare API (`backend/` on the `backend-dev`
+branch; see its `docs/`). Widget tests leave `backendProvider` null and run on
+bundled demo data.
+
+```bash
+flutter run --dart-define-from-file=env/dev.json
+```
+
+`env/dev.json` points at `http://10.0.2.2:8080/api/v1`, which is the host
+machine seen from an Android emulator. On a real phone set `API_BASE_URL` to your
+computer's address on the same network. Plain `http` is allowed in Android debug
+builds only; iOS needs an `https` server. A development backend prints each OTP
+in its console.
+
+Going online needs verified documents: an administrator (a number in the
+backend's `ADMIN_PHONES`) approves them.
+Tests against a running development backend (skipped otherwise):
+
+```powershell
+$env:LIVE_API="http://localhost:8080/api/v1"; $env:OTP_LOG="C:\path\to\server.log"; $env:ADMIN_PHONE="<one of ADMIN_PHONES>"
+flutter test test/live_backend_test.dart test/live_screens_test.dart
+```
+
+## Demo (widget tests, no backend)
 
 | What | Value |
 |---|---|
@@ -39,9 +62,9 @@ refer, updates, profile, support.
 
 ## Not built yet
 
-Real backend calls, camera capture, maps and navigation, phone/chat, SOS
-dialling, translations (the language choice is only remembered), persistence
-(a restart signs you out), and a production Android signing config.
+Maps and navigation, phone and chat with the customer, SOS dialling and live
+location, translations (the language choice is only remembered), lesson videos,
+and a production Android signing config.
 
 ## iPhone signing
 

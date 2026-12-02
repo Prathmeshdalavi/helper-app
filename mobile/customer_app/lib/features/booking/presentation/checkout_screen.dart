@@ -68,7 +68,14 @@ class CheckoutScreen extends ConsumerWidget {
                 total: bill.total,
                 method: method,
                 onChangeMethod: () => context.push(Routes.payment),
-                onPay: () => context.push(Routes.paymentStatus),
+                onPay: () {
+                  // A visit needs somewhere to go.
+                  if (address.id.isEmpty) {
+                    showSavedAddressesSheet(context);
+                  } else {
+                    context.push(Routes.paymentStatus);
+                  }
+                },
               ),
             ],
           ),

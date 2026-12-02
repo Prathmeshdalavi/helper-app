@@ -1,5 +1,5 @@
 /// Demo scheduling options until the booking module exists.
-/// TODO(booking): replace with GET /booking/availability.
+/// Used without a server; the app asks /booking/availability.
 enum DayPart {
   morning('Morning'),
   afternoon('Afternoon'),
@@ -21,6 +21,15 @@ class DurationOption {
   final int price;
   final int originalPrice;
 
+  @override
+  bool operator ==(Object other) =>
+      other is DurationOption &&
+      other.minutes == minutes &&
+      other.price == price;
+
+  @override
+  int get hashCode => Object.hash(minutes, price);
+
   /// "0.5 hr", "1 hr", "1.5 hr".
   String get label {
     final hours = minutes / 60;
@@ -33,9 +42,26 @@ class DurationOption {
 
 /// One start time on a given day.
 class TimeSlot {
-  const TimeSlot({required this.minuteOfDay, required this.extra});
+  const TimeSlot({
+    required this.minuteOfDay,
+    required this.extra,
+    this.startAt,
+  });
+
+  /// The exact moment, as the server gives it.
+  final DateTime? startAt;
 
   final int minuteOfDay;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TimeSlot &&
+      other.minuteOfDay == minuteOfDay &&
+      other.extra == extra &&
+      other.startAt == startAt;
+
+  @override
+  int get hashCode => Object.hash(minuteOfDay, extra, startAt);
 
   /// Peak-time surcharge in rupees; 0 means no extra charge.
   final int extra;

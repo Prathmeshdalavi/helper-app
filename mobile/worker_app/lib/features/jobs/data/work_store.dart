@@ -1,21 +1,29 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/errors/app_exception.dart';
+import '../../../core/media/photo_picker.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/task_art.dart';
+import '../../auth/data/session.dart';
 import '../../earnings/data/earnings_store.dart';
 import '../../rewards/data/rewards_store.dart';
 import '../domain/job.dart';
 import 'demo_jobs.dart';
 
-/// How long after going online the demo sends an offer, and how long the
-/// expert has to answer it.
+typedef _Json = Map<String, dynamic>;
+
+/// How long after going online the demo sends an offer, how long the expert
+/// has to answer it, and how often a server is asked for one.
 class JobTiming {
   const JobTiming({
     this.firstOffer = const Duration(seconds: 4),
     this.answerWithin = const Duration(seconds: 30),
+    this.pollEvery = const Duration(seconds: 5),
   });
 
   final Duration firstOffer;
   final Duration answerWithin;
+  final Duration pollEvery;
 }
 
 final jobTimingProvider = Provider<JobTiming>((ref) => const JobTiming());
@@ -60,8 +68,16 @@ class WorkState {
 }
 
 class WorkNotifier extends Notifier<WorkState> {
+  /// While finishing, the server no longer lists the job as active.
+  bool _finishing = false;
+
   @override
-  WorkState build() => const WorkState();
+  WorkState build() {
+    if (watchSignedIn(ref)) Future.microtask(restore);
+    return const WorkState();
+  }
+
+  Backend? get _backend => ref.read(backendProvider);
 
   WorkState _with({
     bool? online,
@@ -91,10 +107,84 @@ class WorkNotifier extends Notifier<WorkState> {
     afterPhoto: afterPhoto ?? state.afterPhoto,
   );
 
-  /// TODO(jobs): PUT /experts/me/availability and start location updates.
-  void setOnline(bool online) =>
-      state = _with(online: online, offer: online ? null : () => null);
+  /// Picks up where the server says the expert is: online, mid-job, and how
+  /// today has gone.
+  Future<void> restore() async {
+    final backend = _backend;
+    if (backend == null) return;
+    try {
+      final me = await backend.get('/experts/me') as _Json;
+      state = _with(online: me['online'] == true);
+      await refreshToday();
+      final job = await backend.get('/experts/me/jobs/active');
+      if (job != null) _applyJob(job);
+    } catch (e) {
+      ref.read(loadErrorProvider.notifier).report(e);
+    }
+  }
 
+  Future<void> refreshToday() async {
+    final backend = _backend;
+    if (backend == null) return;
+    final today = await backend.get('/experts/me/today') as _Json;
+    state = _with(
+      jobsToday: (today['jobsToday'] as num).round(),
+      earnedToday: (today['earnedToday'] as num).round(),
+      minutesToday: (today['minutesToday'] as num).round(),
+    );
+  }
+
+  void _applyJob(Object? data) {
+    final json = data! as _Json;
+    final started = json['startedAt'] as String?;
+    state = WorkState(
+      online: state.online,
+      active: Job.fromJson(json),
+      stage:
+          JobStage.values.where((s) => s.name == json['stage']).firstOrNull ??
+          JobStage.onTheWay,
+      offered: state.offered,
+      jobsToday: state.jobsToday,
+      earnedToday: state.earnedToday,
+      minutesToday: state.minutesToday,
+      startedAt: started == null ? null : DateTime.parse(started).toLocal(),
+      doneTasks: Job.tasksNamed(json['doneTasks']).toSet(),
+      beforePhoto: json['beforePhoto'] == true,
+      afterPhoto: json['afterPhoto'] == true,
+    );
+  }
+
+  /// Notices when the server ended the active job, usually a cancellation.
+  /// Failures are ignored: the next check tries again.
+  Future<void> syncJob() async {
+    final backend = _backend;
+    bool idle() =>
+        _finishing || state.active == null || state.stage == JobStage.completed;
+    if (backend == null || idle()) return;
+    final id = state.active!.id;
+    try {
+      final job = await backend.get('/experts/me/jobs/active') as _Json?;
+      if (idle() || state.active!.id != id) return;
+      if (job == null || job['id'] != id) {
+        state = _with(active: () => null);
+        ref
+            .read(loadErrorProvider.notifier)
+            .report(const AppException('JOB_ENDED', 'This job was cancelled'));
+      }
+    } on AppException {
+      return;
+    }
+  }
+
+  Future<void> setOnline(bool online) async {
+    final backend = _backend;
+    if (backend != null) {
+      await backend.put('/experts/me/availability', {'online': online});
+    }
+    state = _with(online: online, offer: online ? null : () => null);
+  }
+
+  /// Demo only.
   void sendOffer() {
     if (!state.searching) return;
     state = _with(
@@ -103,11 +193,51 @@ class WorkNotifier extends Notifier<WorkState> {
     );
   }
 
-  void decline() => state = _with(offer: () => null);
+  /// Asks the server whether a visit is waiting for this expert. Failures are
+  /// ignored: the next poll tries again.
+  Future<void> pollOffer() async {
+    final backend = _backend;
+    if (backend == null || !state.searching) return;
+    try {
+      final data = await backend.get('/experts/me/offers/current') as _Json?;
+      if (data == null || !state.searching) return;
+      final job = Job.fromJson(
+        data['job'] as _Json,
+        offerId: data['offerId'] as String,
+        answerWithin: Duration(
+          seconds: (data['answerWithinSeconds'] as num).round(),
+        ),
+      );
+      state = _with(offer: () => job, offered: state.offered + 1);
+    } on AppException catch (e) {
+      // The server may have taken the expert off duty.
+      if (e.code == 'KYC_REQUIRED') state = _with(online: false);
+    }
+  }
 
-  void accept() {
+  Future<void> decline() async {
+    final offer = state.offer;
+    state = _with(offer: () => null);
+    final backend = _backend;
+    if (backend == null || offer?.offerId == null) return;
+    await backend.post('/experts/me/offers/${offer!.offerId}/decline');
+  }
+
+  Future<void> accept() async {
     final job = state.offer;
     if (job == null) return;
+    final backend = _backend;
+    if (backend != null) {
+      try {
+        _applyJob(
+          await backend.post('/experts/me/offers/${job.offerId}/accept'),
+        );
+      } catch (_) {
+        state = _with(offer: () => null);
+        rethrow;
+      }
+      return;
+    }
     state = _with(
       offer: () => null,
       active: () => job,
@@ -118,26 +248,84 @@ class WorkNotifier extends Notifier<WorkState> {
     );
   }
 
-  void arrive() => state = _with(stage: JobStage.arrived);
+  String get _jobPath => '/experts/me/jobs/${state.active!.id}';
 
-  void start() =>
+  Future<void> arrive() async {
+    final backend = _backend;
+    if (backend == null) {
+      state = _with(stage: JobStage.arrived);
+      return;
+    }
+    _applyJob(await backend.post('$_jobPath/arrive'));
+  }
+
+  /// [code] is the customer's start code; the server checks it.
+  Future<void> start([String code = '']) async {
+    final backend = _backend;
+    if (backend == null) {
       state = _with(stage: JobStage.working, startedAt: DateTime.now());
+      return;
+    }
+    _applyJob(await backend.post('$_jobPath/start', {'code': code}));
+  }
 
-  void toggleTask(HomeTask task) => state = _with(
-    doneTasks: state.doneTasks.contains(task)
-        ? ({...state.doneTasks}..remove(task))
-        : {...state.doneTasks, task},
-  );
+  Future<void> toggleTask(HomeTask task) async {
+    final before = state.doneTasks;
+    final done = before.contains(task)
+        ? ({...before}..remove(task))
+        : {...before, task};
+    state = _with(doneTasks: done);
+    final backend = _backend;
+    if (backend == null) return;
+    try {
+      await backend.put('$_jobPath/tasks', {
+        'doneTasks': [for (final t in done) t.name],
+      });
+    } catch (_) {
+      state = _with(doneTasks: before);
+      rethrow;
+    }
+  }
 
-  /// TODO(jobs): capture and upload real photos.
+  /// Demo only: pretends the photo was taken.
   void addBeforePhoto() => state = _with(beforePhoto: true);
 
   void addAfterPhoto() => state = _with(afterPhoto: true);
 
+  /// Uploads the picture of the home before or after the work.
+  Future<void> sendPhoto(Photo photo, {required bool after}) async {
+    _applyJob(
+      await _backend!.post(
+        '$_jobPath/photos/${after ? 'after' : 'before'}',
+        photoForm(photo),
+      ),
+    );
+  }
+
   /// Finishes the job and credits pay and coins.
-  void complete() {
+  Future<void> complete() async {
     final job = state.active;
     if (job == null || state.stage == JobStage.completed) return;
+    final backend = _backend;
+    if (backend != null) {
+      _finishing = true;
+      try {
+        _applyJob(
+          await backend.post('$_jobPath/complete', <String, dynamic>{}),
+        );
+      } finally {
+        _finishing = false;
+      }
+      // The job is done even if refreshing the totals fails.
+      try {
+        await refreshToday();
+        await ref.read(sessionProvider.notifier).reload();
+      } catch (e) {
+        ref.read(loadErrorProvider.notifier).report(e);
+      }
+      await ref.read(earningsProvider.notifier).refresh();
+      return;
+    }
     ref.read(earningsProvider.notifier).addJob(job.pay);
     ref.read(rewardsProvider.notifier).add(job.coins);
     state = _with(
@@ -148,8 +336,16 @@ class WorkNotifier extends Notifier<WorkState> {
     );
   }
 
+  Future<void> rateCustomer(int stars) async {
+    await _backend?.post('$_jobPath/customer-rating', {'stars': stars});
+  }
+
   /// Leaves the finished (or cancelled) job and goes back to searching.
   void clearJob() => state = _with(active: () => null);
+
+  /// The server ended the shift (emergency logout).
+  void wentOffDuty() =>
+      state = _with(online: false, offer: () => null, active: () => null);
 
   void reset() => state = const WorkState();
 }

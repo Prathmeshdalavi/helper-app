@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/router/routes.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/task_art.dart';
 import '../../../shared/widgets/task_grid.dart';
 import '../../../shared/widgets/ui.dart';
@@ -21,6 +22,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   final _name = TextEditingController();
   final _area = TextEditingController();
   final _skills = <HomeTask>{};
+  bool _saving = false;
 
   bool get _valid =>
       _name.text.trim().length > 1 &&
@@ -41,12 +43,21 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
     super.dispose();
   }
 
-  void _next() {
-    // TODO(onboarding): POST /experts with name, area and skills.
-    ref
-        .read(sessionProvider.notifier)
-        .setProfile(name: _name.text.trim(), area: _area.text.trim());
-    context.push(Routes.documents, extra: true);
+  Future<void> _next() async {
+    if (_saving) return;
+    _saving = true;
+    final saved = await guard(
+      context,
+      () => ref
+          .read(sessionProvider.notifier)
+          .setProfile(
+            name: _name.text.trim(),
+            area: _area.text.trim(),
+            skills: [for (final t in _skills) t.name],
+          ),
+    );
+    _saving = false;
+    if (saved && mounted) context.push(Routes.documents, extra: true);
   }
 
   @override

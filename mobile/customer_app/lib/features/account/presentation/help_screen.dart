@@ -1,3 +1,6 @@
+import '../../services/data/catalog.dart';
+import '../data/support_store.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,9 +31,10 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
 
   List<Faq> get _visible {
     final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return DemoFaq.categories[_tab].items;
+    final faq = ref.watch(catalogProvider).faq;
+    if (q.isEmpty) return faq[_tab.clamp(0, faq.length - 1)].items;
     return [
-      for (final c in DemoFaq.categories)
+      for (final c in faq)
         for (final f in c.items)
           if (f.question.toLowerCase().contains(q) ||
               f.answer.toLowerCase().contains(q))
@@ -56,6 +60,8 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
     final recent = bookings.isEmpty ? null : bookings.first;
     final faqs = _visible;
     final searching = _query.trim().isNotEmpty;
+    final refunds = ref.watch(refundsProvider).value ?? const <Refund>[];
+    final waiting = refunds.where((r) => r.pending).length;
 
     return PremiumScope(
       child: Scaffold(
@@ -104,10 +110,19 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
                           ),
                           ListRow(
                             icon: Icons.currency_rupee_rounded,
-                            title: 'No active refunds',
+                            title: waiting == 0
+                                ? 'No active refunds'
+                                : '$waiting active refund${waiting == 1 ? '' : 's'}',
                             divider: false,
-                            onTap: () =>
-                                toast(context, 'No refunds in progress'),
+                            onTap: () => toast(
+                              context,
+                              refunds.isEmpty
+                                  ? 'No refunds in progress'
+                                  : '${rupees(refunds.first.amount)} for '
+                                        '${refunds.first.bookingCode} '
+                                        '${refunds.first.pending ? 'is on its way to' : 'went back to'} '
+                                        '${refunds.first.destination}',
+                            ),
                           ),
                         ],
                       ),
@@ -152,7 +167,7 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
                         height: 42,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
-                          itemCount: DemoFaq.categories.length,
+                          itemCount: ref.watch(catalogProvider).faq.length,
                           separatorBuilder: (_, _) => const SizedBox(width: 22),
                           itemBuilder: (context, i) {
                             final on = i == _tab;
@@ -177,7 +192,9 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
                                           ? AppColors.lavender
                                           : AppInk.muted,
                                     ),
-                                    child: Text(DemoFaq.categories[i].title),
+                                    child: Text(
+                                      ref.watch(catalogProvider).faq[i].title,
+                                    ),
                                   ),
                                   const SizedBox(height: 6),
                                   AnimatedContainer(

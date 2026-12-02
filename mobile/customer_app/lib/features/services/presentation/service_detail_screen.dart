@@ -1,3 +1,5 @@
+import '../data/catalog.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,30 +8,30 @@ import '../../../app/app_theme.dart';
 import '../../../shared/widgets/app_photo.dart';
 import '../../booking/presentation/book_sheet.dart';
 import '../../home/presentation/widgets/common.dart';
-import '../data/demo_service_details.dart';
-import '../data/demo_services.dart';
 import '../domain/service_detail.dart';
 import '../domain/service_item.dart';
 
 /// What the customer sees after tapping a service card.
-class ServiceDetailScreen extends StatelessWidget {
+class ServiceDetailScreen extends ConsumerWidget {
   const ServiceDetailScreen({super.key, required this.serviceId});
 
   final String serviceId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Theme(
       data: AppTheme.withFigtree(Theme.of(context)),
-      child: _content(context),
+      child: _content(context, ref),
     );
   }
 
-  Widget _content(BuildContext context) {
-    final category = DemoServices.categories
+  Widget _content(BuildContext context, WidgetRef ref) {
+    final category = ref
+        .watch(catalogProvider)
+        .categories
         .where((c) => c.id == serviceId)
         .firstOrNull;
-    final detail = DemoServiceDetails.byId(serviceId);
+    final detail = watchServiceDetail(ref, serviceId);
 
     if (category == null || detail == null) {
       return Scaffold(
@@ -284,7 +286,7 @@ class _Body extends StatelessWidget {
                 _CheckRow(text: item, included: false),
             ],
             const SizedBox(height: 26),
-            const _Heading('Reviews'),
+            if (detail.reviews.isNotEmpty) const _Heading('Reviews'),
             for (final r in detail.reviews) _ReviewCard(review: r),
           ],
         ),

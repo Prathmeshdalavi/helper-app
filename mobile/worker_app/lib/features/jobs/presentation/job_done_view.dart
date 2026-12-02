@@ -12,7 +12,9 @@ class JobDoneView extends StatefulWidget {
   const JobDoneView({super.key, required this.job, required this.onDone});
 
   final Job job;
-  final VoidCallback onDone;
+
+  /// Gets the stars given to the customer, 0 when skipped.
+  final ValueChanged<int> onDone;
 
   @override
   State<JobDoneView> createState() => _JobDoneViewState();
@@ -27,7 +29,7 @@ class _JobDoneViewState extends State<JobDoneView> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) widget.onDone();
+        if (!didPop) widget.onDone(_stars);
       },
       child: Scaffold(
         body: Stack(
@@ -123,9 +125,8 @@ class _JobDoneViewState extends State<JobDoneView> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  // TODO(jobs): POST the rating with the job id.
                   FilledButton(
-                    onPressed: widget.onDone,
+                    onPressed: () => widget.onDone(_stars),
                     child: const Text('Back to home'),
                   ),
                 ],

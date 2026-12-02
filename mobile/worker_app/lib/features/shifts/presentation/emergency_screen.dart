@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/network/backend.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/ui.dart';
 import '../../jobs/data/work_store.dart';
 import '../data/shift_store.dart';
@@ -24,6 +26,28 @@ class _EmergencyLogoutScreenState extends ConsumerState<EmergencyLogoutScreen> {
     'Something else',
   ];
   int? _reason;
+  bool _ending = false;
+
+  Future<void> _end() async {
+    final demo = ref.read(backendProvider) == null;
+    final work = ref.read(workProvider.notifier);
+    final shifts = ref.read(shiftProvider.notifier);
+    setState(() => _ending = true);
+    final ended = await guard(context, () async {
+      if (demo) {
+        await work.setOnline(false);
+        await shifts.logOutEarly();
+      } else {
+        await shifts.logOutEarly(_reasons[_reason!]);
+        work.wentOffDuty();
+      }
+    });
+    if (!mounted) return;
+    setState(() => _ending = false);
+    if (!ended) return;
+    toast(context, demo ? 'Shift ended (demo)' : 'Shift ended');
+    context.pop();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,14 +58,7 @@ class _EmergencyLogoutScreenState extends ConsumerState<EmergencyLogoutScreen> {
       bottom: done
           ? null
           : FilledButton(
-              onPressed: _reason == null || busy
-                  ? null
-                  : () {
-                      ref.read(workProvider.notifier).setOnline(false);
-                      ref.read(shiftProvider.notifier).logOutEarly();
-                      toast(context, 'Shift ended (demo)');
-                      context.pop();
-                    },
+              onPressed: _reason == null || busy || _ending ? null : _end,
               style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
               child: const Text('End my shift now'),
             ),

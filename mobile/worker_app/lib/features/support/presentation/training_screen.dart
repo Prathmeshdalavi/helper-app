@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/ui.dart';
 import '../data/training_store.dart';
 
@@ -11,6 +12,7 @@ class TrainingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(trainingProvider);
+    final courses = ref.watch(courseListProvider);
     return AppPage(
       title: 'Training',
       children: [
@@ -80,9 +82,12 @@ class TrainingScreen extends ConsumerWidget {
                         const SizedBox(height: 10),
                         FilledButton(
                           // TODO(training): play the lesson video before marking it done.
-                          onPressed: () => ref
-                              .read(trainingProvider.notifier)
-                              .finishLesson(course),
+                          onPressed: () => guard(
+                            context,
+                            () => ref
+                                .read(trainingProvider.notifier)
+                                .finishLesson(course),
+                          ),
                           child: Text(
                             done == 0 ? 'Start' : 'Finish next lesson',
                           ),

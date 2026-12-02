@@ -8,6 +8,7 @@ import '../../../shared/widgets/art.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/ui.dart';
 import '../data/demo_updates.dart';
+import '../data/updates_store.dart';
 
 class UpdatesTab extends ConsumerStatefulWidget {
   const UpdatesTab({super.key});
@@ -67,7 +68,8 @@ class _UpdatesTabState extends ConsumerState<UpdatesTab> {
   @override
   Widget build(BuildContext context) {
     final today = ref.watch(todayProvider);
-    final list = demoUpdates.where(
+    final news = watchNews(ref);
+    final list = news.updates.where(
       (u) => _filter == 0 || u.kind.index == _filter - 1,
     );
     return SafeArea(
@@ -84,10 +86,10 @@ class _UpdatesTabState extends ConsumerState<UpdatesTab> {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     clipBehavior: Clip.none,
-                    itemCount: demoStories.length,
+                    itemCount: news.stories.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 12),
                     itemBuilder: (context, i) {
-                      final story = demoStories[i];
+                      final story = news.stories[i];
                       return Pressable(
                         label: 'Story: ${story.title}',
                         onTap: () => _openStory(story),

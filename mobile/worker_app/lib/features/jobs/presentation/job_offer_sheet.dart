@@ -41,13 +41,16 @@ class _OfferSheetState extends ConsumerState<_OfferSheet>
   late final AnimationController _countdown;
   bool _closed = false;
 
+  late final Duration _answerWithin =
+      widget.job.answerWithin ?? ref.read(jobTimingProvider).answerWithin;
+
   @override
   void initState() {
     super.initState();
     _countdown =
         AnimationController(
             vsync: this,
-            duration: ref.read(jobTimingProvider).answerWithin,
+            duration: _answerWithin,
             // The deadline is real time, even with reduced motion switched on.
             animationBehavior: AnimationBehavior.preserve,
           )
@@ -72,7 +75,7 @@ class _OfferSheetState extends ConsumerState<_OfferSheet>
   @override
   Widget build(BuildContext context) {
     final job = widget.job;
-    final seconds = ref.read(jobTimingProvider).answerWithin.inSeconds;
+    final seconds = _answerWithin.inSeconds;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
       child: SafeArea(
@@ -145,7 +148,11 @@ class _OfferSheetState extends ConsumerState<_OfferSheet>
                         ),
                       ),
                       Text(
-                        '${job.area} · ${job.distanceKm} km · ${job.etaMinutes} min away',
+                        [
+                          job.area,
+                          if (job.distanceKm > 0) '${job.distanceKm} km',
+                          if (job.etaMinutes > 0) '${job.etaMinutes} min away',
+                        ].join(' · '),
                         style: const TextStyle(color: AppColors.textMuted),
                       ),
                     ],

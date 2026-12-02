@@ -5,15 +5,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/network/backend.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/extras.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/ui.dart';
 import '../../auth/data/session.dart';
 import '../data/nominee_store.dart';
 
-/// Accident or health cover. Sample figures only.
-/// TODO(benefits): load the policy from the insurer integration.
+/// Accident or health cover. The demo shows sample figures.
 class InsuranceScreen extends ConsumerWidget {
   const InsuranceScreen({super.key, required this.kind});
 
@@ -30,94 +31,111 @@ class InsuranceScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final nominee = ref.watch(nomineeProvider);
-    final cover = _health ? 100000 : 200000;
-    final policy = _health ? 'HC-HLT-204518' : 'HC-ACC-908231';
+    final demo = ref.watch(backendProvider) == null;
+    final issued = ref.watch(policyProvider)[kind];
+    final covered = demo || issued != null;
+    final cover = issued?.cover ?? (_health ? 100000 : 200000);
+    final policy =
+        issued?.number ?? (_health ? 'HC-HLT-204518' : 'HC-ACC-908231');
+    final till = issued?.validTill;
+    final plan = issued?.plan ?? 'HerCare Family';
+    final validTill = till == null
+        ? '31 Mar 2027'
+        : '${shortDate(till)} ${till.year}';
     final name = session.name.isEmpty ? 'HerCare expert' : session.name;
 
     return AppPage(
       title: _health ? 'Health insurance' : 'Accident insurance',
       actions: const [OvertimeButton()],
       children: [
-        AppCard(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [AppColors.softLavender, AppColors.roseSoft],
+        if (!covered)
+          const EmptyState(
+            icon: Icons.shield_outlined,
+            title: 'No policy yet',
+            message: 'Your cover shows up here once it is issued.',
           ),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Cover amount',
-                          style: TextStyle(color: AppColors.textMuted),
-                        ),
-                        FittedBox(
-                          child: CountUp(
-                            value: cover,
-                            format: rupees,
-                            style: const TextStyle(
-                              fontSize: 36,
-                              fontWeight: FontWeight.w700,
+        if (covered)
+          AppCard(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppColors.softLavender, AppColors.roseSoft],
+            ),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Cover amount',
+                            style: TextStyle(color: AppColors.textMuted),
+                          ),
+                          FittedBox(
+                            child: CountUp(
+                              value: cover,
+                              format: rupees,
+                              style: const TextStyle(
+                                fontSize: 36,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  PulseRings(
-                    size: 86,
-                    color: AppColors.lavender,
-                    child: IconTile(
-                      _health
-                          ? Icons.monitor_heart_rounded
-                          : Icons.shield_rounded,
-                      size: 56,
-                      fill: AppColors.card,
+                    PulseRings(
+                      size: 86,
+                      color: AppColors.lavender,
+                      child: IconTile(
+                        _health
+                            ? Icons.monitor_heart_rounded
+                            : Icons.shield_rounded,
+                        size: 56,
+                        fill: AppColors.card,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const Divider(height: 28, color: AppColors.card),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Detail('Name', name),
-                  _Detail('Policy no.', policy),
-                ],
-              ),
-              if (_health) ...[
-                const SizedBox(height: 14),
-                const Row(
-                  children: [
-                    _Detail('Plan', 'HerCare Family'),
-                    _Detail('Valid till', '31 Mar 2027'),
                   ],
                 ),
+                const Divider(height: 28, color: AppColors.card),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Detail('Name', name),
+                    _Detail('Policy no.', policy),
+                  ],
+                ),
+                if (_health) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      _Detail('Plan', plan),
+                      _Detail('Valid till', validTill),
+                    ],
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
         const SizedBox(height: 14),
-        FilledButton.icon(
-          onPressed: () {
-            // TODO(benefits): open the share sheet.
-            Clipboard.setData(
-              ClipboardData(
-                text: '$name, HerCare policy $policy, cover ${rupees(cover)}',
-              ),
-            );
-            toast(context, 'Policy details copied. Paste them to share.');
-          },
-          icon: const Icon(Icons.ios_share_rounded),
-          label: const Text('Share with family'),
-        ),
+        if (covered)
+          FilledButton.icon(
+            onPressed: () {
+              // TODO(benefits): open the share sheet.
+              Clipboard.setData(
+                ClipboardData(
+                  text: '$name, HerCare policy $policy, cover ${rupees(cover)}',
+                ),
+              );
+              toast(context, 'Policy details copied. Paste them to share.');
+            },
+            icon: const Icon(Icons.ios_share_rounded),
+            label: const Text('Share with family'),
+          ),
         const SizedBox(height: 10),
         FilledButton.icon(
           onPressed: () => context.push(Routes.help),
@@ -227,10 +245,11 @@ class InsuranceScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Sample cover for the demo, not a real policy.',
-          style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-        ),
+        if (demo)
+          const Text(
+            'Sample cover for the demo, not a real policy.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+          ),
       ],
     );
   }
@@ -313,11 +332,14 @@ class _NomineeFormState extends ConsumerState<_NomineeForm> {
       FilledButton(
         onPressed: _name.text.trim().isEmpty
             ? null
-            : () {
-                ref
-                    .read(nomineeProvider.notifier)
-                    .save(_name.text.trim(), _relations[_relation]);
-                Navigator.pop(context);
+            : () async {
+                final saved = await guard(
+                  context,
+                  () => ref
+                      .read(nomineeProvider.notifier)
+                      .save(_name.text.trim(), _relations[_relation]),
+                );
+                if (saved && context.mounted) Navigator.pop(context);
               },
         child: const Text('Save nominee'),
       ),

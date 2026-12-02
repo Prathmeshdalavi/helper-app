@@ -1,32 +1,28 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/premium.dart';
+import '../data/support_store.dart';
 
-class _Message {
-  const _Message(this.text, this.mine, this.at);
-
-  final String text;
-  final bool mine;
-  final DateTime at;
-}
-
-/// A chat with the support team. Replies are canned until a backend exists.
-/// TODO(support): connect to the support chat service.
-class SupportChatScreen extends StatefulWidget {
+/// A chat with the support team.
+class SupportChatScreen extends ConsumerStatefulWidget {
   const SupportChatScreen({super.key});
 
   @override
-  State<SupportChatScreen> createState() => _SupportChatScreenState();
+  ConsumerState<SupportChatScreen> createState() => _SupportChatScreenState();
 }
 
-class _SupportChatScreenState extends State<SupportChatScreen> {
+class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  final _messages = <_Message>[
-    _Message(
+  final _messages = <SupportMessage>[
+    SupportMessage(
       'Hello! Need a hand with something? Tell me what you need and I will '
       'help you figure it out.',
       false,
@@ -35,10 +31,52 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   ];
   bool _typing = false;
   Timer? _reply;
+  Timer? _poll;
+  late final SupportMessage _greeting = _messages.first;
+
+  Backend? get _backend => ref.read(backendProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_backend == null) return;
+    _load();
+    // Replies from the support team arrive while the chat is open.
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) => _load());
+  }
+
+  void _show(Object? data) {
+    final loaded = SupportMessage.listFrom(data);
+    if (!mounted || loaded.length + 1 == _messages.length) return;
+    setState(() {
+      _messages
+        ..clear()
+        ..add(_greeting)
+        ..addAll(loaded);
+    });
+    _toEnd();
+  }
+
+  Future<void> _load() async {
+    try {
+      _show(await _backend!.get('/support/messages'));
+    } on AppException {
+      // The next poll tries again.
+    }
+  }
+
+  Future<void> _post(String text) async {
+    final sent = await guard(context, () async {
+      _show(await _backend!.post('/support/messages', {'body': text}));
+    });
+    // Give the words back so they are not lost.
+    if (!sent && mounted) _input.text = text;
+  }
 
   @override
   void dispose() {
     _reply?.cancel();
+    _poll?.cancel();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -47,8 +85,13 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   void _send() {
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    if (_backend != null) {
+      _input.clear();
+      _post(text);
+      return;
+    }
     setState(() {
-      _messages.add(_Message(text, true, DateTime.now()));
+      _messages.add(SupportMessage(text, true, DateTime.now()));
       _typing = true;
       _input.clear();
     });
@@ -59,7 +102,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
       setState(() {
         _typing = false;
         _messages.add(
-          _Message(
+          SupportMessage(
             'Thanks for reaching out. A support agent will reply here '
             'shortly.',
             false,
@@ -184,7 +227,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 class _Bubble extends StatelessWidget {
   const _Bubble({required this.message, required this.time});
 
-  final _Message message;
+  final SupportMessage message;
   final String time;
 
   @override

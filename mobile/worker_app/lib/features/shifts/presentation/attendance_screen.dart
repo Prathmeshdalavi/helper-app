@@ -7,6 +7,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/utils/clock.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/extras.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/ui.dart';
 import '../data/shift_store.dart';
 
@@ -27,12 +28,17 @@ class AttendanceScreen extends ConsumerWidget {
       IconData icon,
     ) => Expanded(
       child: FilledButton.icon(
-        onPressed: () {
-          ref.read(shiftProvider.notifier).markTomorrow(value);
-          toast(
+        onPressed: () async {
+          final saved = await guard(
             context,
-            value ? 'See you tomorrow' : 'Marked absent for tomorrow',
+            () => ref.read(shiftProvider.notifier).markTomorrow(value),
           );
+          if (saved && context.mounted) {
+            toast(
+              context,
+              value ? 'See you tomorrow' : 'Marked absent for tomorrow',
+            );
+          }
         },
         style: FilledButton.styleFrom(
           backgroundColor: present == value ? color : AppColors.softLavender,
@@ -43,9 +49,15 @@ class AttendanceScreen extends ConsumerWidget {
       ),
     );
 
-    // This month's calendar. Past weekdays count as worked in the demo.
+    // This month's calendar. In the demo past weekdays count as worked.
     final first = DateTime(today.year, today.month);
     final days = DateTime(today.year, today.month + 1, 0).day;
+    bool worked(int d) {
+      final day = DateTime(today.year, today.month, d);
+      return shift.workedDays?.contains(day) ??
+          (d < today.day && day.weekday != DateTime.sunday);
+    }
+
     final leaveDays = {
       for (var d = 1; d <= days; d++)
         if (shift.leaves.any(
@@ -120,9 +132,7 @@ class AttendanceScreen extends ConsumerWidget {
                     shape: BoxShape.circle,
                     color: leaveDays.contains(d)
                         ? AppColors.roseSoft
-                        : d < today.day &&
-                              DateTime(today.year, today.month, d).weekday !=
-                                  DateTime.sunday
+                        : worked(d)
                         ? AppColors.successSoft
                         : d == today.day
                         ? AppColors.lavender

@@ -1,27 +1,30 @@
+import '../../services/data/catalog.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../home/presentation/widgets/common.dart';
-import '../data/demo_inclusions.dart';
 
 /// Opens the "What is included?" sheet.
 Future<void> showInclusionsSheet(BuildContext context) =>
     showPremiumSheet<void>(context, builder: (_) => const _InclusionsSheet());
 
-class _InclusionsSheet extends StatefulWidget {
+class _InclusionsSheet extends ConsumerStatefulWidget {
   const _InclusionsSheet();
 
   @override
-  State<_InclusionsSheet> createState() => _InclusionsSheetState();
+  ConsumerState<_InclusionsSheet> createState() => _InclusionsSheetState();
 }
 
-class _InclusionsSheetState extends State<_InclusionsSheet> {
+class _InclusionsSheetState extends ConsumerState<_InclusionsSheet> {
   int _tab = 0;
 
   @override
   Widget build(BuildContext context) {
-    final group = DemoInclusions.groups[_tab];
+    final groups = ref.watch(catalogProvider).taskGroups;
+    final group = groups[_tab.clamp(0, groups.length - 1)];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -38,10 +41,10 @@ class _InclusionsSheetState extends State<_InclusionsSheet> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: DemoInclusions.groups.length,
+            itemCount: groups.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
             itemBuilder: (context, i) {
-              final g = DemoInclusions.groups[i];
+              final g = groups[i];
               final on = i == _tab;
               return Pressable(
                 onTap: () => setState(() => _tab = i),

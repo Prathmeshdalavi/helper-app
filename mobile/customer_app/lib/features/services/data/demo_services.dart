@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/service_item.dart';
 
 /// Demo catalogue until the backend catalog module exists.
-/// TODO(catalog): replace with GET /catalog/categories.
+/// Bundled copy, shown until the server answers.
 abstract final class DemoServices {
   static const cooking = ServiceCategory(
     id: 'cooking',

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// What a visit covers. Shown on the "What's included" sheet.
-/// TODO(catalog): replace with GET /catalog/tasks.
+/// Bundled copy, shown until the server answers.
 class TaskGroup {
   const TaskGroup({
     required this.title,

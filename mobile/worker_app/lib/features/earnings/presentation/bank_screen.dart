@@ -4,11 +4,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/network/backend.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/ui.dart';
 import '../data/earnings_store.dart';
 
-/// Links a UPI id or bank account. Only a masked form is kept.
-/// TODO(earnings): send to the payments provider over a secure channel.
+/// Links a UPI id or bank account. Only a masked form is ever shown again.
 class BankScreen extends ConsumerStatefulWidget {
   const BankScreen({super.key});
 
@@ -21,6 +22,7 @@ class _BankScreenState extends ConsumerState<BankScreen> {
   final _account = TextEditingController();
   final _ifsc = TextEditingController();
   int _mode = 0;
+  bool _saving = false;
 
   bool get _valid => _mode == 0
       ? RegExp(r'^[\w.\-]{2,}@[a-zA-Z]{2,}$').hasMatch(_upi.text.trim())
@@ -44,12 +46,38 @@ class _BankScreenState extends ConsumerState<BankScreen> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (ref.read(backendProvider) != null) {
+      await _saveOnServer();
+      return;
+    }
     final masked = _mode == 0
         ? '${_upi.text.trim().substring(0, 2)}••••@${_upi.text.trim().split('@').last}'
         : 'Account ••••${_account.text.substring(_account.text.length - 4)}';
     ref.read(earningsProvider.notifier).linkAccount(masked);
     toast(context, 'Payout account saved (demo)');
+    context.pop();
+  }
+
+  Future<void> _saveOnServer() async {
+    if (_saving) return;
+    _saving = true;
+    final earnings = ref.read(earningsProvider.notifier);
+    final saved = await guard(
+      context,
+      () => earnings.saveAccount(
+        _mode == 0
+            ? {'kind': 'UPI', 'upiId': _upi.text.trim()}
+            : {
+                'kind': 'BANK',
+                'accountNumber': _account.text,
+                'ifsc': _ifsc.text.toUpperCase(),
+              },
+      ),
+    );
+    _saving = false;
+    if (!saved || !mounted) return;
+    toast(context, 'Payout account saved');
     context.pop();
   }
 

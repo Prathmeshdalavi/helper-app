@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/network/backend.dart';
+import '../../../shared/widgets/guard.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../home/presentation/widgets/common.dart';
 import '../data/booking_store.dart';
@@ -39,9 +41,35 @@ class _ExtendSheet extends ConsumerStatefulWidget {
 }
 
 class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
+  List<_Option> _choices = _options;
   _Option _picked = _options.first;
   bool _paying = false;
   Timer? _timer;
+  String _key = Backend.newKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPrices();
+  }
+
+  /// The server owns the prices; the bundled ones stand in until it answers.
+  Future<void> _loadPrices() async {
+    final backend = ref.read(backendProvider);
+    if (backend == null) return;
+    await guard(context, () async {
+      final list = await backend.get('/booking/extend-options') as List;
+      final loaded = [
+        for (final o in list.cast<Map<String, dynamic>>())
+          _Option((o['minutes'] as num).round(), (o['price'] as num).round()),
+      ];
+      if (!mounted || loaded.isEmpty) return;
+      setState(() {
+        _choices = loaded;
+        _picked = loaded.first;
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -51,32 +79,52 @@ class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
 
   void _pay() {
     setState(() => _paying = true);
-    // TODO(payments): charge through the gateway before extending.
-    _timer = Timer(const Duration(milliseconds: 900), () {
-      if (!mounted) return;
-      ref
+    if (ref.read(backendProvider) == null) {
+      _timer = Timer(const Duration(milliseconds: 900), _extend);
+    } else {
+      _extend();
+    }
+  }
+
+  Future<void> _extend() async {
+    if (!mounted) return;
+    var paid = false;
+    final ok = await guard(context, () async {
+      paid = await ref
           .read(bookingStoreProvider.notifier)
           .extend(
             widget.bookingId,
             minutes: _picked.minutes,
             price: _picked.price,
+            method: ref.read(paymentMethodProvider),
+            key: _key,
           );
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context).pop();
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: AppInk.text,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            content: Text('Service extended by ${_picked.minutes} min'),
-            duration: const Duration(milliseconds: 1800),
-          ),
-        );
     });
+    if (!mounted) return;
+    if (!ok || !paid) {
+      // A declined payment is final; the next attempt is a new one.
+      if (ok) {
+        _key = Backend.newKey();
+        toast(context, 'Payment failed. Please try again.');
+      }
+      setState(() => _paying = false);
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppInk.text,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          content: Text('Service extended by ${_picked.minutes} min'),
+          duration: const Duration(milliseconds: 1800),
+        ),
+      );
   }
 
   @override
@@ -105,10 +153,10 @@ class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: _options.length,
+            itemCount: _choices.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
             itemBuilder: (context, i) {
-              final o = _options[i];
+              final o = _choices[i];
               final on = o.minutes == _picked.minutes;
               return Pressable(
                 onTap: () => setState(() => _picked = o),

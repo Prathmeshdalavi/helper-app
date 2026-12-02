@@ -5,6 +5,8 @@ import '../../../app/app_theme.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../home/presentation/widgets/common.dart';
 import '../../account/data/wallet_store.dart';
+import '../../../core/network/backend.dart';
+import '../../../shared/widgets/guard.dart';
 import '../data/booking_store.dart';
 import '../domain/booking.dart';
 
@@ -66,7 +68,7 @@ class _PaymentDetails extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Booking ${booking.id}',
+            'Booking ${booking.code}',
             style: const TextStyle(fontSize: 13, color: AppInk.muted),
           ),
           const SizedBox(height: 18),
@@ -141,14 +143,26 @@ class _ModifyState extends ConsumerState<_Modify> {
   /// Free to cancel until 2 hours before a scheduled visit, or until an
   /// expert is assigned to an instant one.
   bool get _free {
+    final fee = b.cancelFee;
+    if (fee != null) return fee == 0;
     if (b.status != BookingStatus.confirmed) return false;
     if (b.draft.instant) return b.expert == null;
     return DateTime.now().isBefore(b.start.subtract(const Duration(hours: 2)));
   }
 
-  void _cancel() {
-    ref.read(bookingStoreProvider.notifier).cancel(b.id);
-    if (b.paidWith == 'Wallet') {
+  bool _cancelling = false;
+
+  Future<void> _cancel() async {
+    if (_cancelling) return;
+    _cancelling = true;
+    final demo = ref.read(backendProvider) == null;
+    final ok = await guard(
+      context,
+      () => ref.read(bookingStoreProvider.notifier).cancel(b.id),
+    );
+    _cancelling = false;
+    if (!ok || !mounted) return;
+    if (demo && b.paidWith == 'Wallet') {
       final paid = b.bill.total + b.extraPaid;
       ref
           .read(walletProvider.notifier)

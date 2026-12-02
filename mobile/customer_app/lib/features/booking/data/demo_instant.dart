@@ -1,5 +1,5 @@
 /// Demo data for the Instant booking screen.
-/// TODO(booking): replace with GET /booking/instant/availability.
+/// Used without a server; the app asks /booking/instant/availability.
 class InstantHelper {
   const InstantHelper({
     required this.id,
