@@ -76,12 +76,17 @@ provider does not affect bookings; a refund that times out leaves the visit unch
 
 ## Tests and continuous integration
 
-235 tests, none failed or skipped, locally on Java 17 and 21. CI for commit `529d097`
-([run](https://github.com/Prathmeshdalavi/helper-app/actions/runs/48046530014)) passed all three jobs, each
+**Status: Step 6 verified on 2026-12-08** (the open items below stay open).
+
+235 tests, none failed or skipped, locally on Java 17 and 21. CI for commit `66df7bc`
+([run](https://github.com/Prathmeshdalavi/helper-app/actions/runs/48050633050)) passed all three jobs, each
 with 235 of 235: Java 17 with PostgreSQL 16.16, Java 21 with PostgreSQL 17.12, and Java 21 with PostgreSQL 17.5
 and PostGIS 3.5.2. Each job also started the production image, applied 16 of 16 migrations (77 tables, same
-schema), restarted it, refused a development secret and built a Devanagari PDF inside it. Commit `fdec3de`,
-the first of this step, failed one upgrade test in the PostGIS job (defect 11).
+schema), restarted it, refused a development secret and built a Devanagari PDF inside it.
+
+Two earlier runs failed in the PostGIS job. Commit `fdec3de` failed one upgrade test (defect 11). Commit
+`a46d905` passed its tests but failed once while building the production image; the log was not readable, the
+cause is unknown, and it did not recur. A failed image build now shows its error on the run page.
 
 ## Admin Dashboard readiness
 
