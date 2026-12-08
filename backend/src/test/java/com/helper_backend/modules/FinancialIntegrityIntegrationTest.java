@@ -41,7 +41,7 @@ class FinancialIntegrityIntegrationTest extends IntegrationTestSupport {
 
 	// ---------------------------------------------------------------- the invariants
 
-	/** What the platform holds for a customer is her wallet plus what she paid for visits still open. */
+	/** Held for a customer: her wallet, open visits, and kept fees whose beneficiary is not yet decided. */
 	private void assertCustomerFunds(Login customer) {
 		long ledger = sum("select coalesce(sum(credit_paise - debit_paise), 0) from ledger_lines "
 				+ "where account = 'CUSTOMER_FUNDS' and party_id = ?", customer.id());
@@ -51,7 +51,12 @@ class FinancialIntegrityIntegrationTest extends IntegrationTestSupport {
 				+ "where p.user_id = ? and p.status = 'SUCCEEDED' and p.purpose in ('BOOKING', 'EXTENSION') "
 				+ "and b.status not in ('COMPLETED', 'CANCELLED') "
 				+ "and not exists (select 1 from refunds r where r.payment_id = p.id)", customer.id());
-		assertThat(ledger).as("ledger = wallet %s + open visits %s", wallet, open).isEqualTo(wallet + open);
+		long kept = sum("select coalesce(sum(cancel_fee_paise), 0) from bookings where customer_id = ? "
+				+ "and status = 'CANCELLED'", customer.id())
+				- sum("select coalesce(sum(e.amount_paise), 0) from earning_entries e join bookings b "
+						+ "on b.id = e.booking_id where b.customer_id = ? and b.status = 'CANCELLED'", customer.id());
+		assertThat(ledger).as("ledger = wallet %s + open visits %s + kept fees %s", wallet, open, kept)
+				.isEqualTo(wallet + open + kept);
 		assertThat(sum("select coalesce(sum(amount_paise), 0) from wallet_entries where user_id = ?", customer.id()))
 				.as("wallet history adds up to the balance").isEqualTo(wallet);
 	}
@@ -156,7 +161,7 @@ class FinancialIntegrityIntegrationTest extends IntegrationTestSupport {
 	}
 
 	@Test
-	void aCancellationFeeBecomesRevenueAndTheRestGoesBackToTheSource() {
+	void aKeptCancellationFeeIsNotBookedAsRevenueAndTheRestGoesBackToTheSource() {
 		quietDispatch();
 		Login expert = onlineExpert(admin());
 		Login customer = customer();
@@ -170,7 +175,7 @@ class FinancialIntegrityIntegrationTest extends IntegrationTestSupport {
 		long fee = sum("select cancel_fee_paise from bookings where id = ?", UUID.fromString(booking));
 		assertThat(fee).isPositive();
 		assertThat(refunds(booking)).isEqualTo(total - fee);
-		assertThat(revenueOf(booking)).isEqualTo(fee);
+		assertThat(revenueOf(booking)).as("nobody has decided who receives the fee").isZero();
 		assertCustomerFunds(customer);
 		post("/bookings/" + booking + "/cancel", customer, null).fails(409, "INVALID_STATE");
 		assertThat(refunds(booking)).isEqualTo(total - fee);

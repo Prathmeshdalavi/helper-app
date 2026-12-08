@@ -27,7 +27,8 @@ Conflicts with the apps, chosen values and open decisions are in the [decision t
   price before tax, on new bookings that send `couponCode`.
 - Receipts for completed visits and paid cancellations. **Not GST tax invoices.**
 - Append-only ledger; maker-checker on payouts; 24 h hold after a payout account change.
-- Kept cancellation and no-show fees stay in `CUSTOMER_FUNDS` until a beneficiary is decided.
+- Kept cancellation and no-show fees stay in `CUSTOMER_FUNDS` until a beneficiary is decided. Only a share
+  set in `cancellation.fee-worker-share-bp` (default 0) moves to the expert.
 
 ## Workers
 - Online needs a profile and verified Aadhaar, photo and police documents; under-18s are refused.

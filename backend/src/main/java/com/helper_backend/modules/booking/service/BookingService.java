@@ -290,7 +290,6 @@ public class BookingService {
 					.forEach(p -> payments.refund(p, p.num("amount_paise"), "Refund for " + b.str("service_title")));
 		}
 		if (paid && feePaise > 0) {
-			ledger.cancellationKept(id, b.uuid("customer_id"), feePaise);
 			shareWithExpert(b, feePaise);
 		}
 		log.status(id, "CANCELLED", actor);
@@ -307,7 +306,7 @@ public class BookingService {
 		}
 		db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, booking_id, occurred_on) "
 				+ "VALUES (?, 'INCENTIVE', ?, ?, ?)", expert, share, b.uuid("id"), schedule.today());
-		ledger.cancellationShared(b.uuid("id"), expert, share);
+		ledger.cancellationShared(b.uuid("id"), b.uuid("customer_id"), expert, share);
 	}
 
 	public Map<String, Object> extend(UUID customer, UUID id, BookingRequests.Extend req) {

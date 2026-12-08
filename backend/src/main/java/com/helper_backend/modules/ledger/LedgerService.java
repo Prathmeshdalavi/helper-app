@@ -69,13 +69,6 @@ public class LedgerService {
 				new Line("WORKER_PAYABLE", expert, 0, paise)));
 	}
 
-	/** The part of a cancelled booking the platform keeps: it stops being the customer's money. */
-	public void cancellationKept(UUID bookingId, UUID customer, long paise) {
-		post("CANCELLATION", "cancel:" + bookingId, bookingId, List.of(
-				new Line("CUSTOMER_FUNDS", customer, paise, 0),
-				new Line("PLATFORM_REVENUE", null, 0, paise)));
-	}
-
 	/** The platform gives money back after it was earned: its revenue funds the refund. */
 	public void goodwill(UUID paymentId, UUID customer, UUID bookingId, long paise) {
 		post("GOODWILL", "goodwill:" + paymentId, bookingId, List.of(
@@ -97,10 +90,13 @@ public class LedgerService {
 				: List.of(new Line("WORKER_PAYABLE", expert, paise, 0), new Line("WORKER_ADJUSTMENTS", expert, 0, paise)));
 	}
 
-	/** The expert's part of a cancellation fee the platform kept. */
-	public void cancellationShared(UUID bookingId, UUID expert, long paise) {
+	/**
+	 * The expert's configured part of a kept cancellation fee. Who receives the rest is not decided, so it
+	 * stays in CUSTOMER_FUNDS (docs/business-rules.md).
+	 */
+	public void cancellationShared(UUID bookingId, UUID customer, UUID expert, long paise) {
 		post("CANCELLATION_SHARE", "cancel-share:" + bookingId, bookingId, List.of(
-				new Line("PLATFORM_REVENUE", null, paise, 0),
+				new Line("CUSTOMER_FUNDS", customer, paise, 0),
 				new Line("WORKER_PAYABLE", expert, 0, paise)));
 	}
 
