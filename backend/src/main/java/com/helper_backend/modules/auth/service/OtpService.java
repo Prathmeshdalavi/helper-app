@@ -7,8 +7,10 @@ import java.time.Instant;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
@@ -35,6 +37,10 @@ public class OtpService {
 	private final Clock clock;
 	private final SecureRandom random = new SecureRandom();
 
+	/** Absent only in unit tests, which have no database. */
+	@Autowired(required = false)
+	private TransactionTemplate tx;
+
 	public OtpService(OtpChallengeRepository challenges, OtpHasher hasher, SmsSender sms,
 			AppProperties props, Clock clock) {
 		this.challenges = challenges;
@@ -48,8 +54,25 @@ public class OtpService {
 	 * Creates a fresh challenge (invalidating any older one) and sends it. If delivery
 	 * fails the whole transaction rolls back, so no unusable challenge is left behind.
 	 */
-	@Transactional
+	/**
+	 * The challenge is committed first and the message sent afterwards, so a slow SMS provider holds no
+	 * database transaction. If sending fails the new challenge is removed and the caller may retry.
+	 */
 	public SendOtpResponse issue(String phoneE164) {
+		Pending pending = tx == null ? prepare(phoneE164) : tx.execute(status -> prepare(phoneE164));
+		try {
+			sms.sendOtp(phoneE164, pending.code());
+		} catch (RuntimeException e) {
+			challenges.delete(pending.challenge());
+			throw e;
+		}
+		return new SendOtpResponse((int) props.otp().resendCooldown().toSeconds(), (int) props.otp().ttl().toSeconds());
+	}
+
+	private record Pending(OtpChallenge challenge, String code) {
+	}
+
+	private Pending prepare(String phoneE164) {
 		Instant now = clock.instant();
 		Duration cooldown = props.otp().resendCooldown();
 
@@ -70,11 +93,8 @@ public class OtpService {
 
 		challenges.invalidateActive(phoneE164, now);
 		String code = String.format("%0" + length + "d", random.nextInt((int) Math.pow(10, length)));
-		challenges.save(new OtpChallenge(phoneE164, hasher.hash(phoneE164, code),
-				now.plus(props.otp().ttl()), props.otp().maxAttempts()));
-		sms.sendOtp(phoneE164, code);
-
-		return new SendOtpResponse((int) cooldown.toSeconds(), (int) props.otp().ttl().toSeconds());
+		return new Pending(challenges.save(new OtpChallenge(phoneE164, hasher.hash(phoneE164, code),
+				now.plus(props.otp().ttl()), props.otp().maxAttempts())), code);
 	}
 
 	/**

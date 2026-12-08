@@ -42,6 +42,8 @@ Invoke-Pg "createdb" ($conn + @($Copy))
 Invoke-Pg "pg_restore" ($conn + @("--no-owner", "-d", $Copy, $dump))
 $before = Get-RowCounts $Copy
 
+# A rehearsal is a local run; the application has no default profile.
+$env:SPRING_PROFILES_ACTIVE = "dev"
 $env:DB_URL = "jdbc:postgresql://${HostName}:$Port/$Copy"
 $env:DB_USERNAME = $User
 $env:DB_PASSWORD = if ($env:PGPASSWORD) { $env:PGPASSWORD } else { "from-pgpass" }

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +41,9 @@ public class VisitService {
 	private final RulesProperties business;
 	private final VisitProperties rules;
 	private final Clock clock;
+
+	@Autowired
+	private EvidenceService evidence;
 
 	public VisitService(Db db, BookingService bookings, BookingLog log, PaymentService payments, ScheduleRules schedule,
 			NotificationService notifications, Audit audit, PlatformProperties props, RulesProperties business,
@@ -123,6 +127,7 @@ public class VisitService {
 					"Please wait " + rules.customerNoShowAfter().toMinutes() + " minutes before reporting this");
 		}
 		incident(id, expert, "CUSTOMER_NO_SHOW", expert);
+		evidence.snapshot(b, "CUSTOMER_NO_SHOW", expert);
 		int total = b.num("total_paise");
 		int fee = (int) ((long) total * rules.customerNoShowPercent() / 100);
 		bookings.cancelLocked(b, expert, fee, total - fee);
@@ -142,6 +147,7 @@ public class VisitService {
 		}
 		UUID expert = b.uuid("expert_id");
 		incident(id, expert, "WORKER_NO_SHOW", customer);
+		evidence.snapshot(b, "WORKER_NO_SHOW", customer);
 		if (!replace) {
 			bookings.cancelLocked(b, customer, 0, b.num("total_paise"));
 			return bookings.get(customer, id);

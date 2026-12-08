@@ -4,9 +4,9 @@
 
 | Item | Result |
 |---|---|
-| API operations | 164 (OpenAPI export) |
-| Database | 12 Flyway migrations (V1 to V4 unchanged), 72 application tables |
-| Backend tests (PostgreSQL 18) | 127 run, 0 failures, 0 errors, 0 skipped |
+| API operations | 172 (OpenAPI export) |
+| Database | 13 Flyway migrations (V1 to V4 unchanged), 75 application tables |
+| Backend tests (PostgreSQL 18, JDK 17 and 21) | 142 run, 0 failures, 0 errors, 0 skipped |
 | App integration | both apps are connected for their existing screens; features added in V11 and V12 have no screens |
 
 Current classification by module: [module status](../../docs/module-status.md). The screen table below was
@@ -17,8 +17,8 @@ written before the apps were connected: read its last column ("Waiting for front
 - Start, health, liveness, readiness; Swagger and OpenAPI in dev, absent in prod.
 - Full customer and worker journey over real HTTP, including refresh rotation and logout.
 - Role and ownership checks; concurrent payment, booking creation, offer, payout and overtime requests.
-- Upgrade of a copy of a V2 database holding accounts to V12 with the rows intact.
-- Prod profile refuses to start without secrets, with sandbox payments, or with the log SMS sender.
+- Upgrade of copies of a V2 database holding accounts and a V12 database holding personal data to V13.
+- No profile, or production with development values, refuses to start.
 - Backup script and restore into a new database; restore refuses an existing one.
 - Run script against a database owned by a non-superuser.
 
@@ -27,7 +27,7 @@ written before the apps were connected: read its last column ("Waiting for front
 - Docker image and `docker compose` (no Docker daemon on the machine) and the GitHub Actions run (nothing pushed).
 - PostgreSQL 16, the version in compose and CI (tests ran on 18).
 - Any real SMS, payment, payout, maps or push integration; penetration testing; write or large-data load.
-- The apps on a physical phone against the V12 backend.
+- The apps on a physical phone against the V13 backend.
 
 ## Screen by screen
 
@@ -114,9 +114,8 @@ written before the apps were connected: read its last column ("Waiting for front
 ## Known limitations
 
 - Decisions D1 to D5 in the [integration guide](frontend-integration-guide.md#5-decisions-needed-from-the-product-owners).
-- A blocked account's access token keeps working on read endpoints for up to 15 minutes.
 - Lists are capped (about 100 rows) rather than fully paginated.
-- No key rotation tool for `DATA_ENCRYPTION_KEY`; no data deletion or export flow ("Manage data" is coming soon).
+- Data export and account deletion exist as APIs only ("Manage data" is coming soon in the apps).
 - Uploads replaced by a newer file stay on disk; no retention job yet.
 - New modules use parameterised SQL through a small helper, while the older auth and catalog modules use JPA.
 

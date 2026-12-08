@@ -20,14 +20,23 @@ Required, no defaults: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `OT
 `DATA_ENCRYPTION_KEY`, `STORAGE_DIR`, `CORS_ALLOWED_ORIGINS`. Full list: `shared/env/variables.md`.
 
 - Generate each secret separately: `openssl rand -base64 48`. Keep them in a secret manager.
-- `DATA_ENCRYPTION_KEY` cannot be changed without re-encrypting stored files and payout details; there is no
-  rotation tool yet.
+- There is no default profile. Production and staging refuse to start with example or development secrets,
+  simulated providers, phone admin sign-in or Swagger, and name every problem found.
+- Secrets must differ from each other.
 - Terminate TLS at a reverse proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto`, and do not expose the
   application port directly (the rate limits use the client address).
 - Database user: owner of its own database, not a superuser. Require TLS (`?sslmode=verify-full`).
 - `STORAGE_DIR` must be a persistent volume. For more than one instance it must be shared, or `FileStore`
-  replaced with object storage.
-- Swagger and the OpenAPI endpoint are off, and the `log` SMS and `sandbox` payment providers refuse to start.
+  replaced: write another `BlobStore` (it only ever receives encrypted bytes).
+
+## Rotating the encryption key
+
+1. Back up the database, `STORAGE_DIR` and the current key.
+2. Set `DATA_ENCRYPTION_KEY` to the new key and `DATA_ENCRYPTION_PREVIOUS_KEYS` to the old one. Restart
+   **every** server before anything else, so all of them can read both.
+   (With several servers, first give all of them the new key as a previous key, then switch.)
+3. As a super administrator: `POST /api/v1/admin/security/reencrypt`. Repeat until `failed` is 0.
+4. Remove the old key from `DATA_ENCRYPTION_PREVIOUS_KEYS`. Keep it archived as long as old backups exist.
 
 ## Build and run
 
@@ -75,7 +84,9 @@ WAL archiving (or a managed database with point-in-time recovery), and keep copi
 1. Take a backup. 2. Deploy the new image; Flyway migrates on start. 3. Wait for readiness. 4. Smoke test
 sign-in, catalog and a booking.
 
-Rollback: redeploy the previous image tag. Migrations are forward only. V1 to V12 remove no data, but an older
+Rollback: redeploy the previous image tag. Migrations are forward only. V1 to V13 remove no rows, but **a build
+from before V13 cannot read the encrypted contact, reference, nominee and birth date values, or anything
+encrypted after V13**, so going back means restoring the backup taken in step 1. An older
 build also expects `users.full_name` to be filled, so after expert accounts exist, prefer fixing forward.
 If the data itself is wrong, restore into a new database and repoint `DB_URL`.
 
@@ -84,4 +95,5 @@ If the data itself is wrong, restore into a new database and repoint `DB_URL`.
 Inside the application, every minute: expire unanswered offers, close unpaid drafts after 30 minutes, cancel
 and fully refund instant visits nobody took within 5 minutes (scheduled ones within 60 minutes of the start),
 send visit reminders, flag overdue visits, purge old location history, chat and idempotency keys. It is
-safe to run on several instances. Dispatch itself happens when an online expert's app polls for an offer.
+safe to run on several instances, as are the message outbox (batches are claimed) and chat (each server
+relays what the others stored, within 2 s). Dispatch itself happens when an online expert's app polls for an offer.

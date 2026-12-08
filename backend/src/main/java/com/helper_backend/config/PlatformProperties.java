@@ -37,7 +37,7 @@ public record PlatformProperties(
 	}
 
 	public record Data(String encryptionKey, @DefaultValue("./var/storage") String storageDir,
-			@DefaultValue("5242880") int maxUploadBytes) {
+			@DefaultValue("5242880") int maxUploadBytes, @DefaultValue List<String> previousKeys) {
 	}
 
 	/** Phone numbers (10 digits) allowed to sign in as administrators. Empty = no admin access. */

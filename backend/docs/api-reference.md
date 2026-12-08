@@ -1355,6 +1355,14 @@ Request and response shapes: `openapi.json` or Swagger. Rules: [business rules](
 | PUT | /admin/experts/{id}/zones | Admin |
 | GET | /admin/incidents | Admin |
 | POST | /admin/incidents/{id}/resolve | Admin |
+| GET | /admin/incidents/{id}/evidence | Admin |
+| GET | /admin/incidents/{id}/evidence/{evidenceId}/photo | Admin |
+| POST | /admin/security/reencrypt | Super admin |
+| GET | /users/me/export | Signed in |
+| GET | /users/me/deletion | Signed in: what blocks deletion |
+| POST | /users/me/deletion | Signed in, body `{"otp"}` |
+| POST | /bookings/{id}/worker-no-show/photos | Customer, multipart `file` |
+| POST | /experts/me/jobs/{id}/customer-no-show/photos | Expert, multipart `file` |
 | GET | /admin/kyc-reverification | Admin |
 | GET | /admin/ledger/trial-balance | Admin |
 | POST | /admin/payouts/{id}/approve | Admin |

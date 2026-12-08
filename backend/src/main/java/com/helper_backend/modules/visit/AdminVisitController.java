@@ -1,5 +1,10 @@
 package com.helper_backend.modules.visit;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import com.helper_backend.common.storage.FileStore;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -43,6 +48,8 @@ public class AdminVisitController {
 			Boolean skillAssessed, Boolean trainingPassed, Boolean approved) {
 	}
 
+	@Autowired
+	private EvidenceService evidence;
 	private final AdminService admin;
 	private final CouponService coupons;
 	private final VisitService visits;
@@ -73,6 +80,20 @@ public class AdminVisitController {
 	public ApiResponse<List<Map<String, Object>>> incidents(@AuthenticationPrincipal Jwt jwt) {
 		caller(jwt);
 		return ApiResponse.ok(visits.openIncidents());
+	}
+
+	@GetMapping("/incidents/{id}/evidence")
+	public ApiResponse<List<Map<String, Object>>> evidence(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+		return ApiResponse.ok(evidence.forAdmin(caller(jwt), id));
+	}
+
+	@GetMapping("/incidents/{id}/evidence/{evidenceId}/photo")
+	public ResponseEntity<byte[]> evidencePhoto(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@PathVariable UUID evidenceId) {
+		FileStore.StoredFile file = evidence.photoForAdmin(caller(jwt), id, evidenceId);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.contentType(MediaType.parseMediaType(file.contentType())).header("X-Content-Type-Options", "nosniff")
+				.body(file.bytes());
 	}
 
 	@PostMapping("/incidents/{id}/resolve")

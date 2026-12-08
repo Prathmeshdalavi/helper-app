@@ -1,19 +1,26 @@
 name: backend
 on:
   pull_request:
-    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "scripts/dependency-scan.mjs", ".github/workflows/backend-ci.yml"]
   push:
     branches: [main, backend-dev]
-    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "scripts/dependency-scan.mjs", ".github/workflows/backend-ci.yml"]
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { java: "17", database: "postgres:16-alpine" }
+          - { java: "21", database: "postgres:17-alpine" }
+          - { java: "21", database: "postgis/postgis:17-3.5" }
     defaults:
       run:
         working-directory: backend
     services:
       postgres:
-        image: postgres:16-alpine
+        image: ${{ matrix.database }}
         env:
           POSTGRES_DB: hercare_test
           POSTGRES_USER: hercare
@@ -22,10 +29,6 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U hercare -d hercare_test" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      # Used by the context-load test (dev profile).
-      DB_URL: jdbc:postgresql://localhost:5432/hercare_test
-      DB_USERNAME: hercare
-      DB_PASSWORD: ci_password
       # Enables the database integration tests; they refuse a URL without "test" in it.
       TEST_DB_URL: jdbc:postgresql://localhost:5432/hercare_test
       TEST_DB_USER: hercare
@@ -35,8 +38,10 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: ${{ matrix.java }}
           cache: maven
       - run: chmod +x mvnw && ./mvnw -B verify
+      - name: Check dependencies for known vulnerabilities
+        run: ./mvnw -B -q dependency:list -DoutputFile=target/deps.txt && node ../scripts/dependency-scan.mjs
       - name: Build the production image
-        run: docker build -t hercare-backend:ci .
+        run: docker build --build-arg JAVA_VERSION=${{ matrix.java }} -t hercare-backend:ci .

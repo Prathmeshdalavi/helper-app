@@ -28,4 +28,4 @@ ALTER DEFAULT PRIVILEGES FOR ROLE helper_migrator IN SCHEMA public
 -- The read-only role is for reporting: keep it away from secrets and personal documents.
 REVOKE SELECT ON otp_challenges, refresh_tokens, admin_accounts, admin_sessions, payout_accounts,
     stored_files, device_tokens, emergency_contacts, chat_messages, trip_shares, expert_references,
-    expert_onboarding, nominees, location_history FROM helper_readonly;
+    expert_onboarding, nominees, location_history, incident_evidence, sms_outbox FROM helper_readonly;

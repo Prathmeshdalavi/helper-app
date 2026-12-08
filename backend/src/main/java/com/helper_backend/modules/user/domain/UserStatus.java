@@ -1,5 +1,5 @@
 package com.helper_backend.modules.user.domain;
 
 public enum UserStatus {
-	ACTIVE, BLOCKED
+	ACTIVE, BLOCKED, DELETED
 }

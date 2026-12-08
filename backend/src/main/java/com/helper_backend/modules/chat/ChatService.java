@@ -39,6 +39,16 @@ public class ChatService {
 				+ "FROM chat_messages WHERE booking_id = ? ORDER BY id LIMIT 500", user, bookingId);
 	}
 
+	/** Same shape as the live frames, for messages stored in the last while. */
+	@Transactional(readOnly = true)
+	public List<Map<String, Object>> recent(UUID bookingId, Duration window) {
+		return db.rows("SELECT id, sender_id, body, created_at FROM chat_messages WHERE booking_id = ? "
+				+ "AND created_at > now() - make_interval(secs => ?) ORDER BY id", bookingId, (double) window.toSeconds())
+				.stream().map(r -> Map.<String, Object>of("id", r.lng("id"), "senderId", r.uuid("sender_id"),
+						"body", r.str("body"), "sentAt", r.time("created_at")))
+				.toList();
+	}
+
 	public Map<String, Object> send(UUID user, UUID bookingId, String body) {
 		Db.Row b = requireParticipant(user, bookingId);
 		if (!List.of("ASSIGNED", "ARRIVED", "IN_PROGRESS").contains(b.str("status"))) {

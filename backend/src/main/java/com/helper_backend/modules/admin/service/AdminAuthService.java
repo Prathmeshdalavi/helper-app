@@ -211,7 +211,7 @@ public class AdminAuthService implements ApplicationRunner {
 	}
 
 	private String decrypt(String stored) {
-		return new String(crypto.decrypt(Base64.getDecoder().decode(stored)), java.nio.charset.StandardCharsets.UTF_8);
+		return crypto.decryptText(stored);
 	}
 
 	private Map<String, Object> tokens(UUID user, UUID session, String role) {

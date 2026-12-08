@@ -18,7 +18,8 @@ Monorepo: one repository, deployable parts.
 cp .env.example .env
 docker compose up -d                       # PostgreSQL
 
-cd backend && ./mvnw spring-boot:run       # http://localhost:8080/api/v1/system/ping
+cd backend && SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run   # http://localhost:8080/api/v1/system/ping
+                                           # PowerShell: scripts\run-backend.ps1
 cd mobile/customer_app && flutter run --dart-define-from-file=env/dev.json
 cd admin-web && npm install && npm run dev # http://localhost:5173
 ```

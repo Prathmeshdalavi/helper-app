@@ -8,14 +8,14 @@ the recommendation is advice, not a decision.
 | # | Existing app behaviour | Approved requirement | Recommended resolution | Affected | Decision |
 |---|---|---|---|---|---|
 | 1 | Four OTP boxes | Six-digit OTP | App moves to six boxes before launch. Until then production sign-in does not work with these apps | Auth, both apps | |
-| 2 | Resend button after 20 s | 60 s cooldown | App timer to 60 s | Auth, both apps | |
+| 2 | Resend button after 15 s (Customer App) and 20 s (Worker App); the backend already refuses before 60 s | 60 s cooldown | Both app timers to 60 s | Auth, both apps | |
 | 3 | 30-minute visits offered; extend by 15 or 45 | 60 to 480 minutes in 30-minute steps | Decide whether 30-minute visits are a product you want. If not: deactivate rows in `booking_options` and update app copy | Booking, pricing, customer app | |
 | 4 | Free cancel until 2 h before, then ₹49; full charge after arrival | Free until 30 min before; 50% after arrival; amounts before and after acceptance not fixed | Fix the two amounts, change the app text, then set `rules.cancellation-policy=APPROVED` | Cancellation, refunds, reschedule cut-off, customer app | |
 | 5 | Worker rate card by level | Worker gets 90% of pre-tax value | Choose one before launch; the rate card can pay more than a visit earns | Earnings, ledger, worker app | |
 | 6 | Wallet and UPI | UPI-only prepaid | Keep UPI; decide what happens to wallet balances before removing the wallet (money owed to customers; legal advice) | Payments, wallet, customer app | |
 | 7 | Fee and tax added on the bill | Prices include tax and fee | Needs new price list and tax advice | Pricing, receipts, customer app | |
 | 8 | App prices (₹129 for an hour slot) | ₹99 per hour starting price | Confirm the price list; nothing was changed | Catalogue, pricing | |
-| 9 | Worker may finish without the completion code | Completion OTP | App always sends the code, then make it mandatory | Jobs, worker app | |
+| 9 | The Worker App never submits a completion code; the backend checks one only if sent | Completion OTP | Add code entry to the Worker App first, then make it mandatory (doing it earlier would stop every job from completing) | Jobs, worker app | |
 | 10 | Police certificate needed by every worker | Optional for general services, mandatory for baby and elder care | Make it optional in the app first, then in the backend | Onboarding, worker app | |
 | 11 | Customer extends a visit and it applies at once | Extension needs worker approval and availability | Add accept/decline screen in the worker app first | Booking, payments, both apps | |
 | 12 | Offers screen says FIRST20 applies automatically | Coupons "where supported" | Either configure a real coupon and add a code field, or change the offer text. Nothing is discounted today | Coupons, customer app | |
@@ -35,6 +35,16 @@ the recommendation is advice, not a decision.
 | Discount and worker pay | under the 90% model, pay is on the discounted price | |
 | Coupon after a paid booking is cancelled | stays used | |
 | Service area circles | Mumbai 22 km, Navi Mumbai 15 km, Thane 10 km around approximate centres | admin zones API |
+
+## Raised by the hardening work
+
+| Item | Behaviour today | Question | Decision |
+|---|---|---|---|
+| Retention of records after account deletion | Money, tax, safety, legal and expert identity records are kept with no end date | How long is each kept? (legal advice) | |
+| Suspended expert and SOS | Refused, as before | Should a suspended expert still be able to raise an SOS? Recommended: yes | |
+| No-show evidence | A server snapshot is stored; photos are optional; the charge does not depend on either | Must there be proof (location at the door, photo) before a charge? | |
+| Deletion screens | API only | Add "Delete account" and "Download my data" to both apps (app stores and privacy law expect it) | |
+| Admin web libraries | Known advisories (see security audit) | Friend upgrades `react-router` and `vite` | |
 
 ## Still undecided and not built
 

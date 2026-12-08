@@ -1,5 +1,9 @@
 package com.helper_backend.modules.visit;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -70,6 +74,8 @@ public class VisitController {
 			@NotBlank @Size(max = 30) String relation) {
 	}
 
+	@Autowired
+	private EvidenceService evidence;
 	private final VisitService visits;
 	private final SharingService sharing;
 	private final ReceiptService receipts;
@@ -105,6 +111,21 @@ public class VisitController {
 	public ApiResponse<Map<String, Object>> workerNoShow(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
 			@Valid @RequestBody NoShow req) {
 		return ApiResponse.ok(visits.workerNoShow(CurrentUser.id(jwt), id, "REPLACE".equals(req.resolution())));
+	}
+
+	/** Optional photo for a report the caller has just made. No app screen sends one yet. */
+	@PostMapping(path = "/bookings/{id}/worker-no-show/photos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	public ApiResponse<Void> workerNoShowPhoto(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@RequestPart("file") MultipartFile file) {
+		evidence.addPhoto(CurrentUser.id(jwt), id, "WORKER_NO_SHOW", file);
+		return ApiResponse.ok(null);
+	}
+
+	@PostMapping(path = "/experts/me/jobs/{id}/customer-no-show/photos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	public ApiResponse<Void> customerNoShowPhoto(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@RequestPart("file") MultipartFile file) {
+		evidence.addPhoto(CurrentUser.id(jwt), id, "CUSTOMER_NO_SHOW", file);
+		return ApiResponse.ok(null);
 	}
 
 	@GetMapping("/bookings/{id}/receipt")

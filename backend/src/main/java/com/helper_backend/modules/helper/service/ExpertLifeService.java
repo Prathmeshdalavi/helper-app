@@ -19,9 +19,9 @@ import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
+import com.helper_backend.common.security.Crypto;
 import com.helper_backend.common.util.PhoneNumbers;
 import com.helper_backend.modules.auth.service.RateLimiter;
-import com.helper_backend.modules.auth.service.SmsSender;
 import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.booking.service.ScheduleRules;
 import com.helper_backend.modules.helper.domain.ExpertLevel;
@@ -41,18 +41,19 @@ public class ExpertLifeService {
 	private final ScheduleRules schedule;
 	private final BookingLog bookingLog;
 	private final RateLimiter limiter;
-	private final SmsSender sms;
 	private final Audit audit;
 
+	private final Crypto crypto;
+
 	public ExpertLifeService(Db db, ExpertService experts, EarningsService earnings, ScheduleRules schedule,
-			BookingLog bookingLog, RateLimiter limiter, SmsSender sms, Audit audit) {
+			BookingLog bookingLog, RateLimiter limiter, Audit audit, Crypto crypto) {
+		this.crypto = crypto;
 		this.db = db;
 		this.experts = experts;
 		this.earnings = earnings;
 		this.schedule = schedule;
 		this.bookingLog = bookingLog;
 		this.limiter = limiter;
-		this.sms = sms;
 		this.audit = audit;
 	}
 
@@ -309,12 +310,9 @@ public class ExpertLifeService {
 				expert, req.name().trim(), phone) == 0) {
 			throw new ApiException(ErrorCode.CONFLICT, "You already invited this number");
 		}
-		try {
-			sms.sendMessage(phone, "You are invited to join HerCare as an expert.");
-		} catch (RuntimeException e) {
-			// The referral is still recorded; the invite can be re-sent once SMS is configured.
-			log.warn("Referral invite not sent: {}", e.getClass().getSimpleName());
-		}
+		// Sent after this transaction commits (NotificationService.deliver).
+		db.update("INSERT INTO sms_outbox (created_by, phone_enc, message) VALUES (?, ?, ?)", expert,
+				crypto.encryptText(phone), "You are invited to join HerCare as an expert.");
 		return referrals(expert);
 	}
 
@@ -324,16 +322,18 @@ public class ExpertLifeService {
 		out.put("policies", db.json("SELECT kind, policy_no AS \"policyNo\", plan_name AS \"plan\", "
 				+ "cover_paise AS \"coverPaise\", valid_till AS \"validTill\" FROM insurance_policies WHERE expert_id = ? "
 				+ "ORDER BY kind", expert));
-		out.put("nominee", db.find("SELECT name, relation FROM nominees WHERE expert_id = ?", expert)
-				.map(Db.Row::toJson).orElse(null));
+		out.put("nominee", db.find("SELECT name, name_enc, relation FROM nominees WHERE expert_id = ?", expert)
+				.map(r -> Map.<String, Object>of("name", crypto.reveal(r.str("name_enc"), r.str("name")),
+						"relation", r.str("relation")))
+				.orElse(null));
 		return out;
 	}
 
 	public Map<String, Object> saveNominee(UUID expert, ExpertRequests.Nominee req) {
 		experts.require(expert, true);
-		db.update("INSERT INTO nominees (expert_id, name, relation) VALUES (?, ?, ?) ON CONFLICT (expert_id) "
-				+ "DO UPDATE SET name = excluded.name, relation = excluded.relation, updated_at = now()", expert,
-				req.name().trim(), req.relation());
+		db.update("INSERT INTO nominees (expert_id, name_enc, relation) VALUES (?, ?, ?) ON CONFLICT (expert_id) "
+				+ "DO UPDATE SET name = NULL, name_enc = excluded.name_enc, relation = excluded.relation, "
+				+ "updated_at = now()", expert, crypto.encryptText(req.name().trim()), req.relation());
 		return insurance(expert);
 	}
 

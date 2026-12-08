@@ -3752,6 +3752,123 @@
           }
         }
       ]
+    },
+    {
+      "name": "Added operations (fill ids and bodies)",
+      "item": [
+        {
+          "name": "GET /users/me/deletion",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/users/me/deletion"
+          }
+        },
+        {
+          "name": "POST /users/me/deletion",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/users/me/deletion",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"otp\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /experts/me/jobs/{id}/customer-no-show/photos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/experts/me/jobs/{{id}}/customer-no-show/photos"
+          }
+        },
+        {
+          "name": "POST /bookings/{id}/worker-no-show/photos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/bookings/{{id}}/worker-no-show/photos"
+          }
+        },
+        {
+          "name": "POST /admin/security/reencrypt",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/security/reencrypt"
+          }
+        },
+        {
+          "name": "GET /users/me/export",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/users/me/export"
+          }
+        },
+        {
+          "name": "GET /admin/incidents/{id}/evidence",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/incidents/{{id}}/evidence"
+          }
+        },
+        {
+          "name": "GET /admin/incidents/{id}/evidence/{evidenceId}/photo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/incidents/{{id}}/evidence/{{evidenceId}}/photo"
+          }
+        }
+      ]
     }
   ]
 }

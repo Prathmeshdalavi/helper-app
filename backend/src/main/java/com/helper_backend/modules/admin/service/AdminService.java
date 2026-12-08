@@ -139,10 +139,13 @@ public class AdminService {
 		audit.record(admin, "EXPERT_" + status, "expert", expert, null);
 	}
 
-	/** Blocking ends every session; the current access token lasts at most its short lifetime. */
+	/** Blocking ends every session; AccountStatusFilter refuses the current access token at once. */
 	public void userStatus(UUID admin, UUID user, String status) {
 		guard(admin);
-		Db.Row target = db.require("Account", "SELECT role FROM users WHERE id = ? FOR UPDATE", user);
+		Db.Row target = db.require("Account", "SELECT role, status FROM users WHERE id = ? FOR UPDATE", user);
+		if ("DELETED".equals(target.str("status"))) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "This account was deleted by its owner");
+		}
 		if ("ADMIN".equals(target.str("role"))) {
 			throw new ApiException(ErrorCode.FORBIDDEN, "Administrators are managed through configuration");
 		}

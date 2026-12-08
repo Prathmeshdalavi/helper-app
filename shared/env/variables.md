@@ -9,6 +9,7 @@
 | `JWT_SECRET` | backend | 32+ bytes. No default in prod. |
 | `OTP_PEPPER` | backend | 32+ bytes. No default in prod. |
 | `DATA_ENCRYPTION_KEY` | backend | 32+ bytes. Encrypts KYC files, photos, bank details. **Back it up; losing it loses that data.** |
+| `DATA_ENCRYPTION_PREVIOUS_KEYS` | backend | Only during key rotation: older keys, comma separated. |
 | `STORAGE_DIR` | backend | Directory for encrypted uploads. Required in prod, on a persistent volume. |
 | `ADMIN_PHONES` | backend | Comma separated 10 digit numbers allowed to sign in as admin. Empty means none. |
 | `SMS_PROVIDER` | backend | `log` (dev), `http` (relay) or `none`. |
@@ -16,7 +17,7 @@
 | `PAYMENTS_PROVIDER` | backend | `sandbox` (dev only) or `none`. |
 | `PAYMENTS_WEBHOOK_SECRET` | backend | 32+ bytes, shared with the gateway. |
 | `CORS_ALLOWED_ORIGINS` | backend | Comma separated admin web origins. |
-| `SPRING_PROFILES_ACTIVE` | backend | `dev` (default) or `prod`. |
+| `SPRING_PROFILES_ACTIVE` | backend | **Required**, no default: `dev` (your computer), `staging` or `prod`. |
 | `PORT` | backend | HTTP port, default 8080. |
 | `TEST_DB_URL` / `TEST_DB_USER` / `TEST_DB_PASSWORD` | tests | A dedicated database whose name contains `test`. |
 | `VITE_API_BASE_URL` | admin-web | Public value only. |

@@ -11,6 +11,8 @@ if ($Test) {
   if (-not $env:TEST_DB_URL) { throw "Set TEST_DB_URL, TEST_DB_USER and TEST_DB_PASSWORD (a database whose name contains 'test')." }
   .\mvnw.cmd -B verify
 } else {
+  # The application has no default profile. This script is for your own computer only.
+  if (-not $env:SPRING_PROFILES_ACTIVE) { $env:SPRING_PROFILES_ACTIVE = "dev" }
   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.jvmArguments=-Djdk.net.unixdomain.tmpdir=C:\no-such-dir-for-nio"
 }
 exit $LASTEXITCODE

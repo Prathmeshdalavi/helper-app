@@ -2,8 +2,6 @@ package com.helper_backend.common.storage;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -21,7 +19,7 @@ import com.helper_backend.config.PlatformProperties;
 /**
  * Private image storage. The type is decided from the file bytes (never the client's name or header),
  * names are random, contents are encrypted, and nothing is served without an authorised endpoint.
- * Local disk today; swap this class for object storage in a multi-server deployment.
+ * The bytes live behind {@link BlobStore}: local disk today, object storage for several servers.
  */
 @Component
 public class FileStore {
@@ -31,13 +29,13 @@ public class FileStore {
 
 	private final Db db;
 	private final Crypto crypto;
-	private final Path root;
+	private final BlobStore blobs;
 	private final int maxBytes;
 
-	public FileStore(Db db, Crypto crypto, PlatformProperties props) {
+	public FileStore(Db db, Crypto crypto, BlobStore blobs, PlatformProperties props) {
 		this.db = db;
 		this.crypto = crypto;
-		this.root = Path.of(props.data().storageDir()).toAbsolutePath().normalize();
+		this.blobs = blobs;
 		this.maxBytes = props.data().maxUploadBytes();
 	}
 
@@ -53,12 +51,11 @@ public class FileStore {
 			String type = sniff(bytes);
 			UUID id = UUID.randomUUID();
 			String key = purpose.toLowerCase(java.util.Locale.ROOT) + "/" + id + ".bin";
-			Path target = root.resolve(key).normalize();
-			Files.createDirectories(target.getParent());
-			Files.write(target, crypto.encrypt(bytes));
+			blobs.write(key, crypto.encrypt(bytes));
 			String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-			db.update("INSERT INTO stored_files (id, owner_user_id, purpose, content_type, size_bytes, sha256, storage_key) "
-					+ "VALUES (?, ?, ?, ?, ?, ?, ?)", id, owner, purpose, type, bytes.length, sha, key);
+			db.update("INSERT INTO stored_files (id, owner_user_id, purpose, content_type, size_bytes, sha256, storage_key, key_id) "
+					+ "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, owner, purpose, type, bytes.length, sha, key,
+					crypto.currentKeyId());
 			return id;
 		} catch (IOException e) {
 			throw new UncheckedIOException("Could not store the upload", e);
@@ -69,12 +66,7 @@ public class FileStore {
 
 	public StoredFile read(UUID id) {
 		Db.Row row = db.require("File", "SELECT content_type, storage_key FROM stored_files WHERE id = ?", id);
-		try {
-			byte[] sealed = Files.readAllBytes(root.resolve(row.str("storage_key")).normalize());
-			return new StoredFile(row.str("content_type"), crypto.decrypt(sealed));
-		} catch (IOException e) {
-			throw new UncheckedIOException("Could not read the stored file", e);
-		}
+		return new StoredFile(row.str("content_type"), crypto.decrypt(blobs.read(row.str("storage_key"))));
 	}
 
 	static String sniff(byte[] b) {

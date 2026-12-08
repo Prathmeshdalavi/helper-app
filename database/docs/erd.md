@@ -1,6 +1,6 @@
 # Database ERD
 
-Generated from the schema after Flyway V1 to V12 (72 tables). Regenerate after a new migration.
+Generated from the schema after Flyway V1 to V13 (75 tables). Regenerate after a new migration.
 
 ## Relationships
 
@@ -94,12 +94,18 @@ erDiagram
     users ||--o{ expert_references : "verified_by"
     experts ||--o{ expert_references : "expert_id"
     users ||--o{ notification_preferences : "user_id"
+    users ||--o{ account_deletions : "user_id"
+    users ||--o{ incident_evidence : "submitted_by"
+    stored_files ||--o{ incident_evidence : "file_id"
+    booking_incidents ||--o{ incident_evidence : "incident_id"
+    users ||--o{ sms_outbox : "created_by"
 ```
 
 ## Tables
 
 | Table | Columns (PK in bold) |
 |---|---|
+| `account_deletions` | **user_id** uuid, deleted_at timestamptz, retained text |
 | `addresses` | **id** uuid, user_id uuid, label varchar, line1 varchar, line2 varchar, latitude float8, longitude float8, selected bool, deleted_at timestamptz, created_at timestamptz, updated_at timestamptz |
 | `admin_accounts` | **user_id** uuid, email varchar, password_hash varchar, admin_role varchar, totp_secret text, totp_enabled bool, last_totp_step int8, failed_attempts int4, locked_until timestamptz, active bool, created_at timestamptz |
 | `admin_sessions` | **id** uuid, user_id uuid, refresh_hash varchar, last_seen_at timestamptz, expires_at timestamptz, revoked_at timestamptz, created_at timestamptz |
@@ -123,9 +129,9 @@ erDiagram
 | `customer_ratings` | **booking_id** uuid, stars int2, created_at timestamptz |
 | `device_tokens` | **token** varchar, user_id uuid, platform varchar, updated_at timestamptz |
 | `earning_entries` | **id** uuid, expert_id uuid, type varchar, amount_paise int4, booking_id uuid, occurred_on date, payout_id uuid, created_at timestamptz |
-| `emergency_contacts` | **id** uuid, user_id uuid, name varchar, phone_e164 varchar, relation varchar, created_at timestamptz |
-| `expert_onboarding` | **expert_id** uuid, date_of_birth date, address_proof_verified_at timestamptz, liveness_verified_at timestamptz, skill_assessed_at timestamptz, training_passed_at timestamptz, approved_at timestamptz, approved_by uuid, updated_at timestamptz |
-| `expert_references` | **id** uuid, expert_id uuid, name varchar, phone_e164 varchar, relation varchar, verified_at timestamptz, verified_by uuid, created_at timestamptz |
+| `emergency_contacts` | **id** uuid, user_id uuid, name varchar, phone_e164 varchar, relation varchar, created_at timestamptz, name_enc text, phone_enc text, relation_enc text |
+| `expert_onboarding` | **expert_id** uuid, date_of_birth date, address_proof_verified_at timestamptz, liveness_verified_at timestamptz, skill_assessed_at timestamptz, training_passed_at timestamptz, approved_at timestamptz, approved_by uuid, updated_at timestamptz, date_of_birth_enc text |
+| `expert_references` | **id** uuid, expert_id uuid, name varchar, phone_e164 varchar, relation varchar, verified_at timestamptz, verified_by uuid, created_at timestamptz, name_enc text, phone_enc text, relation_enc text |
 | `expert_referrals` | **id** uuid, expert_id uuid, name varchar, phone_e164 varchar, status varchar, created_at timestamptz |
 | `expert_skills` | **expert_id** uuid, **skill** varchar |
 | `expert_zones` | **expert_id** uuid, **zone_id** uuid |
@@ -135,6 +141,7 @@ erDiagram
 | `favourite_experts` | **customer_id** uuid, **expert_id** uuid, created_at timestamptz |
 | `hospitals` | **id** uuid, name varchar, area varchar, latitude float8, longitude float8, active bool |
 | `idempotency_keys` | **user_id** uuid, **scope** varchar, **idem_key** varchar, request_hash varchar, response text, created_at timestamptz |
+| `incident_evidence` | **id** uuid, incident_id uuid, submitted_by uuid, kind varchar, file_id uuid, details_enc text, sha256 varchar, created_at timestamptz |
 | `insurance_policies` | **expert_id** uuid, **kind** varchar, policy_no varchar, plan_name varchar, cover_paise int8, valid_till date |
 | `job_offers` | **id** uuid, booking_id uuid, expert_id uuid, status varchar, pay_paise int4, expires_at timestamptz, created_at timestamptz |
 | `kyc_documents` | **expert_id** uuid, **doc_type** varchar, status varchar, file_id uuid, rejection_reason varchar, reviewed_by uuid, reviewed_at timestamptz, updated_at timestamptz |
@@ -142,7 +149,7 @@ erDiagram
 | `ledger_journals` | **id** uuid, event_type varchar, event_key varchar, booking_id uuid, created_at timestamptz |
 | `ledger_lines` | **id** int8, journal_id uuid, account varchar, party_id uuid, debit_paise int8, credit_paise int8 |
 | `location_history` | **id** int8, expert_id uuid, booking_id uuid, latitude float8, longitude float8, recorded_at timestamptz |
-| `nominees` | **expert_id** uuid, name varchar, relation varchar, updated_at timestamptz |
+| `nominees` | **expert_id** uuid, name varchar, relation varchar, updated_at timestamptz, name_enc text |
 | `notification_outbox` | **id** uuid, notification_id uuid, channel varchar, status varchar, attempts int4, next_attempt_at timestamptz, last_error varchar, sent_at timestamptz |
 | `notification_preferences` | **user_id** uuid, language varchar, marketing bool, updated_at timestamptz |
 | `notifications` | **id** uuid, user_id uuid, type varchar, title varchar, body varchar, booking_id uuid, dedupe_key varchar, read_at timestamptz, created_at timestamptz |
@@ -162,7 +169,8 @@ erDiagram
 | `service_zones` | **id** uuid, name varchar, city varchar, latitude float8, longitude float8, radius_km float8, active bool, created_at timestamptz |
 | `shop_items` | **id** varchar, section varchar, name varchar, about varchar, price_paise int4, sold_out bool, display_order int4 |
 | `shop_orders` | **id** uuid, expert_id uuid, item_id varchar, price_paise int4, created_at timestamptz |
-| `stored_files` | **id** uuid, owner_user_id uuid, purpose varchar, content_type varchar, size_bytes int4, sha256 varchar, storage_key varchar, created_at timestamptz |
+| `sms_outbox` | **id** uuid, created_by uuid, phone_enc text, message varchar, status varchar, attempts int4, next_attempt_at timestamptz, last_error varchar, sent_at timestamptz, created_at timestamptz |
+| `stored_files` | **id** uuid, owner_user_id uuid, purpose varchar, content_type varchar, size_bytes int4, sha256 varchar, storage_key varchar, created_at timestamptz, key_id varchar |
 | `stories` | **scene** varchar, title varchar, body varchar, display_order int4 |
 | `support_messages` | **id** uuid, user_id uuid, sender varchar, body varchar, created_at timestamptz |
 | `task_groups` | **id** uuid, title varchar, included _text, not_included _text, display_order int4 |

@@ -2,16 +2,20 @@ package com.helper_backend.modules.notification;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.provider.Providers;
+import com.helper_backend.common.security.Crypto;
+import com.helper_backend.modules.auth.service.SmsSender;
 
 /**
  * Stored notification history plus a transactional outbox: the row is written with the change that
@@ -24,6 +28,8 @@ import com.helper_backend.common.provider.Providers;
 public class NotificationService {
 
 	private static final int MAX_ATTEMPTS = 5;
+	/** How long a claimed batch is left alone before another try is allowed. */
+	private static final Duration LEASE = Duration.ofMinutes(5);
 
 	/** Message key to text in English, Hindi and Marathi, in that order. */
 	private static final Map<String, List<String>> TEXT = Map.ofEntries(
@@ -70,7 +76,12 @@ public class NotificationService {
 	private final Providers.Push push;
 	private final Clock clock;
 
-	public NotificationService(Db db, Providers.Push push, Clock clock) {
+	private final SmsSender sms;
+	private final Crypto crypto;
+
+	public NotificationService(Db db, Providers.Push push, SmsSender sms, Crypto crypto, Clock clock) {
+		this.sms = sms;
+		this.crypto = crypto;
 		this.db = db;
 		this.push = push;
 		this.clock = clock;
@@ -134,16 +145,23 @@ public class NotificationService {
 		db.update("DELETE FROM device_tokens WHERE token = ? AND user_id = ?", token, user);
 	}
 
-	/** Delivers what is due. Safe on several instances because rows are claimed with SKIP LOCKED. */
+	/**
+	 * Delivers what is due, outside any database transaction. A short update claims a batch and pushes
+	 * its next attempt past the lease, so a slow provider holds no locks, other servers skip the batch,
+	 * and a crash only delays it. Delivery is at least once.
+	 */
 	@Scheduled(fixedDelayString = "${platform.outbox-interval:15s}", initialDelayString = "20s")
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public void deliver() {
-		var due = db.rows("""
-				SELECT o.id, o.attempts, n.user_id, n.title, n.body FROM notification_outbox o
-				  JOIN notifications n ON n.id = o.notification_id
-				 WHERE o.status = 'PENDING' AND o.next_attempt_at <= ?
-				 ORDER BY o.next_attempt_at LIMIT 100 FOR UPDATE OF o SKIP LOCKED
-				""", clock.instant());
-		for (Db.Row row : due) {
+		Instant now = clock.instant();
+		for (Db.Row row : db.rows("""
+				UPDATE notification_outbox o SET attempts = o.attempts + 1, next_attempt_at = ?
+				  FROM notifications n
+				 WHERE n.id = o.notification_id AND o.id IN (SELECT id FROM notification_outbox
+				       WHERE status = 'PENDING' AND next_attempt_at <= ?
+				       ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED)
+				RETURNING o.id, o.attempts, n.user_id, n.title, n.body
+				""", now.plus(LEASE), now)) {
 			String error = "No push provider is configured";
 			boolean sent = false;
 			try {
@@ -151,15 +169,36 @@ public class NotificationService {
 			} catch (RuntimeException e) {
 				error = e.getClass().getSimpleName();
 			}
-			int attempts = row.num("attempts") + 1;
-			if (sent) {
-				db.update("UPDATE notification_outbox SET status = 'SENT', attempts = ?, sent_at = now(), "
-						+ "last_error = NULL WHERE id = ?", attempts, row.uuid("id"));
-			} else {
-				db.update("UPDATE notification_outbox SET status = ?, attempts = ?, next_attempt_at = ?, "
-						+ "last_error = ? WHERE id = ?", attempts >= MAX_ATTEMPTS ? "FAILED" : "PENDING", attempts,
-						clock.instant().plus(Duration.ofSeconds(30L << attempts)), error, row.uuid("id"));
+			finish("notification_outbox", row, sent, error);
+		}
+		for (Db.Row row : db.rows("""
+				UPDATE sms_outbox SET attempts = attempts + 1, next_attempt_at = ?
+				 WHERE id IN (SELECT id FROM sms_outbox WHERE status = 'PENDING' AND next_attempt_at <= ?
+				       ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED)
+				RETURNING id, attempts, phone_enc, message
+				""", now.plus(LEASE), now)) {
+			String error = null;
+			try {
+				sms.sendMessage(crypto.decryptText(row.str("phone_enc")), row.str("message"));
+			} catch (RuntimeException e) {
+				error = e.getClass().getSimpleName();
 			}
+			finish("sms_outbox", row, error == null, error);
+			// The number is not needed once the message has gone or been given up on.
+			db.update("UPDATE sms_outbox SET phone_enc = NULL WHERE id = ? AND status <> 'PENDING'", row.uuid("id"));
+		}
+	}
+
+	/** Matching on the attempt number stops a worker whose lease ran out from overwriting a newer try. */
+	private void finish(String table, Db.Row row, boolean sent, String error) {
+		int attempts = row.num("attempts");
+		if (sent) {
+			db.update("UPDATE " + table + " SET status = 'SENT', sent_at = now(), last_error = NULL "
+					+ "WHERE id = ? AND attempts = ?", row.uuid("id"), attempts);
+		} else {
+			db.update("UPDATE " + table + " SET status = ?, next_attempt_at = ?, last_error = ? "
+					+ "WHERE id = ? AND attempts = ?", attempts >= MAX_ATTEMPTS ? "FAILED" : "PENDING",
+					clock.instant().plus(Duration.ofSeconds(30L << attempts)), error, row.uuid("id"), attempts);
 		}
 	}
 }

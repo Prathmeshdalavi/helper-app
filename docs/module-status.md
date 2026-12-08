@@ -1,18 +1,23 @@
 # Module status
 
-Local results (JDK 17, PostgreSQL 18, Windows): **127 backend tests, 0 failures**. Migrations V1 to V12
-apply to an empty database; V11 to V12 over test databases with data; a V2 database with accounts upgraded
-to V12 on a copy with no rows lost. 164 API operations; none of the earlier 143 were removed. Customer app
-tests pass against this backend (61). Worker app tests pass
-(38); its two live files must run on a database where their fixed overtime shift does not exist yet, and
-more than 60 s apart (admin OTP limits). 416 frontend and shared files have identical
-checksums before and after.
+Local results (8 December 2026, PostgreSQL 18, Windows): **142 backend tests, 0 failures**, on JDK 17
+(three runs in a row, each on a new database) and on JDK 21. Migrations V1 to V13 apply to an empty
+database. On copies: a V12 database with readable personal data upgraded to V13 with every value encrypted
+and no rows lost, and a V2 database with accounts upgraded to V13. 172 API operations; none removed.
+Customer app tests (61) and Worker app tests (38) pass against this backend; the worker's two live files
+need a fresh database and a gap of more than 60 s (admin OTP limits). Frontend code is unchanged; the only
+file changed under `shared/` is the environment variable document. Service catalogue data is identical.
 
 Screen mapping: [coverage report](../backend/docs/coverage-report.md). Schema: [ERD](../database/docs/erd.md).
 API: `backend/docs/openapi.json` and the Postman collection. Rules: [business rules](business-rules.md).
 
 | Module | Classification |
 |---|---|
+| Startup safety, access revocation, encryption and key rotation | Implemented and locally tested |
+| Personal data export and account deletion | Implemented and locally tested; awaiting frontend; retention periods undecided |
+| Message outbox (push, invite SMS, OTP after commit) | Implemented and locally tested; delivery simulated |
+| No-show evidence | Mechanism ready; not required for any charge; awaiting frontend |
+| Several servers | Jobs, limits and chat are safe; **file storage is still one disk** |
 | Customer and worker OTP sign-in, tokens | Implemented and locally tested; SMS simulated |
 | Admin email, password, TOTP, roles | Implemented and locally tested; awaiting dashboard |
 | Profiles, addresses, catalogue, schedule | Implemented and locally tested |
@@ -35,10 +40,10 @@ API: `backend/docs/openapi.json` and the Postman collection. Rules: [business ru
 
 | Asked | Used | Why |
 |---|---|---|
-| JDK 21 | JDK 17 | 21 is not installed |
-| PostgreSQL 17 | 18 locally, 16 in compose | 17 is not installed |
+| JDK 21 | built for 17; tests also pass on 21 | 21 used from Android Studio's bundled JDK, not installed |
+| PostgreSQL 17 | 18 locally, 16 in compose by default | 17 is not installed; CI and compose are prepared, not run |
 | PostGIS and GiST indexes | distance computed in SQL and Java | extension not installed |
-| Testcontainers, Docker | real local PostgreSQL | Docker was not running; image and compose unverified |
+| Testcontainers, Docker | real local PostgreSQL | Docker was not running; compose file parses, image never built |
 
 How to add them: [toolchain setup](toolchain-setup.md).
 

@@ -2,6 +2,7 @@ package com.helper_backend.modules.safety;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -13,6 +14,7 @@ import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
+import com.helper_backend.common.security.Crypto;
 import com.helper_backend.common.provider.Providers;
 import com.helper_backend.common.util.PhoneNumbers;
 import com.helper_backend.config.RulesProperties;
@@ -31,9 +33,11 @@ public class SafetyService {
 	private final PaymentService payments;
 	private final Providers.MaskedCalling calling;
 	private final Clock clock;
+	private final Crypto crypto;
 
 	public SafetyService(Db db, Audit audit, RulesProperties rules, PaymentService payments,
-			Providers.MaskedCalling calling, Clock clock) {
+			Providers.MaskedCalling calling, Crypto crypto, Clock clock) {
+		this.crypto = crypto;
 		this.db = db;
 		this.audit = audit;
 		this.rules = rules;
@@ -43,8 +47,15 @@ public class SafetyService {
 	}
 
 	public List<Map<String, Object>> contacts(UUID user) {
-		return db.json("SELECT id AS \"id\", name AS \"name\", right(phone_e164, 10) AS \"phone\", "
-				+ "relation AS \"relation\" FROM emergency_contacts WHERE user_id = ? ORDER BY created_at", user);
+		return db.rows("SELECT * FROM emergency_contacts WHERE user_id = ? ORDER BY created_at", user).stream()
+				.map(r -> {
+					Map<String, Object> out = new LinkedHashMap<>();
+					out.put("id", r.uuid("id"));
+					out.put("name", crypto.reveal(r.str("name_enc"), r.str("name")));
+					out.put("phone", PhoneNumbers.toNational(crypto.reveal(r.str("phone_enc"), r.str("phone_e164"))));
+					out.put("relation", crypto.reveal(r.str("relation_enc"), r.str("relation")));
+					return out;
+				}).toList();
 	}
 
 	public List<Map<String, Object>> addContact(UUID user, String name, String phone, String relation) {
@@ -52,8 +63,13 @@ public class SafetyService {
 		if (db.count("SELECT count(*) FROM emergency_contacts WHERE user_id = ?", user) >= MAX_CONTACTS) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "You can keep two emergency contacts");
 		}
-		db.update("INSERT INTO emergency_contacts (user_id, name, phone_e164, relation) VALUES (?, ?, ?, ?) "
-				+ "ON CONFLICT DO NOTHING", user, name.trim(), PhoneNumbers.toE164(phone), relation.trim());
+		// The number is encrypted, so the database cannot spot a repeat; the lock above makes this safe.
+		String national = PhoneNumbers.toNational(PhoneNumbers.toE164(phone));
+		if (contacts(user).stream().noneMatch(c -> national.equals(c.get("phone")))) {
+			db.update("INSERT INTO emergency_contacts (user_id, name_enc, phone_enc, relation_enc) VALUES (?, ?, ?, ?)",
+					user, crypto.encryptText(name.trim()), crypto.encryptText(PhoneNumbers.toE164(phone)),
+					crypto.encryptText(relation.trim()));
+		}
 		return contacts(user);
 	}
 

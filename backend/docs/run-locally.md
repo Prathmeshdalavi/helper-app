@@ -36,6 +36,7 @@ then set `DB_URL=jdbc:postgresql://localhost:5432/helper_app_dev` (below).
 
 ```bat
 cd backend
+set SPRING_PROFILES_ACTIVE=dev
 set DB_URL=jdbc:postgresql://localhost:5432/helper_app_dev
 set DB_USERNAME=hercare
 set DB_PASSWORD=hercare_dev_password
@@ -52,6 +53,9 @@ $env:DB_URL="jdbc:postgresql://localhost:5432/helper_app_dev"; $env:DB_USERNAME=
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run-backend.ps1
 ```
+
+The backend has no default profile. `scripts/run-backend.ps1` sets `dev`; running it any other way needs
+`SPRING_PROFILES_ACTIVE`.
 
 If `DB_USER` / `DB_PASSWORD` are already set in your environment they are picked up, so check them.
 
@@ -95,6 +99,12 @@ powershell -ExecutionPolicy Bypass -File scripts\run-backend.ps1 -Test
 ```
 
 Without `TEST_DB_URL` the integration tests are skipped (CI always sets it).
+
+Or let a script create a new database, run everything and drop that database again:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\test-isolated.ps1 -Port 5432 -User postgres
+```
 
 ## 5. Postman
 

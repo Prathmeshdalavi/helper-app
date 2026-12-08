@@ -1,8 +1,10 @@
 # Local PostgreSQL:            docker compose up -d
-# PostgreSQL plus the backend: docker compose --profile app up -d --build
+# PostgreSQL plus the backend: set SPRING_PROFILES_ACTIVE=dev (in .env), then
+#                              docker compose --profile app up -d --build
 services:
   postgres:
-    image: postgres:16-alpine
+    # Another version (for example postgis/postgis:17-3.5) needs its own volume: add -p hercare-verify.
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
     environment:
       POSTGRES_DB: ${DB_NAME:-helper_app}
       POSTGRES_USER: ${DB_USERNAME:-hercare}
@@ -20,12 +22,16 @@ services:
 
   backend:
     profiles: ["app"]
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        JAVA_VERSION: ${JAVA_VERSION:-17}
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      # No default: the backend refuses to start until a profile is named.
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-helper_app}
       DB_USERNAME: ${DB_USERNAME:-hercare}
       DB_PASSWORD: ${DB_PASSWORD:-hercare_dev_password}

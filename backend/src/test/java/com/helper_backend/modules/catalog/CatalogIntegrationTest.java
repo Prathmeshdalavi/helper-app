@@ -79,9 +79,14 @@ class CatalogIntegrationTest {
 	PlatformTransactionManager txManager;
 
 	private String token(String role) {
+		// A token only works while its account exists, so give it one.
+		UUID user = UUID.randomUUID();
+		jdbc.update("insert into users (id, phone_e164, full_name) values (?, ?, ?)", user,
+				"+919" + String.format("%09d", java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000_000)),
+				"Catalogue Reader");
 		Instant now = Instant.now();
 		JwtClaimsSet claims = JwtClaimsSet.builder().issuer(props.jwt().issuer())
-				.subject(UUID.randomUUID().toString()).issuedAt(now).expiresAt(now.plusSeconds(600))
+				.subject(user.toString()).issuedAt(now).expiresAt(now.plusSeconds(600))
 				.claim("roles", List.of(role)).build();
 		return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
 				.getTokenValue();
@@ -101,7 +106,7 @@ class CatalogIntegrationTest {
 	void everyMigrationIsAppliedAndSuccessful() {
 		List<Integer> versions = jdbc.queryForList(
 				"select version::int from flyway_schema_history where success order by installed_rank", Integer.class);
-		assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+		assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13);
 	}
 
 	@Test

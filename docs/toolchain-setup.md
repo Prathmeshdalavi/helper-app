@@ -1,6 +1,8 @@
 # Setting up JDK 21, PostgreSQL 17, PostGIS and Docker
 
-**Not tried on this machine.** Every step installs beside what you have. Do not uninstall JDK 17 or
+**What has been checked:** all backend tests pass on JDK 21.0.5 (the one bundled with Android Studio), and
+`docker compose config` accepts the version overrides. **Not checked:** PostgreSQL 17, PostGIS, building or
+running any Docker image. The installation steps below were not tried here. Every step installs beside what you have. Do not uninstall JDK 17 or
 PostgreSQL 18, and do not point anything at `helper_app` while trying these.
 
 ## Before you start
@@ -9,7 +11,11 @@ PostgreSQL 18, and do not point anything at `helper_app` while trying these.
 - Back up: `scripts/db-backup.ps1`.
 
 ## 1. JDK 21
-Check the package name, then install:
+Without installing anything:
+```powershell
+.\scripts\test-isolated.ps1 -Port 5432 -User postgres -JavaHome 'C:\Program Files\Android\Android Studio\jbr'
+```
+To install one instead, check the package name, then install:
 ```powershell
 winget search Oracle.JDK.21
 ```
@@ -57,6 +63,23 @@ docker info
 ```powershell
 docker compose up --build
 ```
-`docker-compose.yml` still uses `postgres:16-alpine`. Its data volume cannot be opened by a different
+To check Java 21 with PostgreSQL 17 and PostGIS in containers, apart from your normal volume (set the five
+values only in this terminal):
+```powershell
+$env:POSTGRES_IMAGE='postgis/postgis:17-3.5'; $env:JAVA_VERSION='21'; $env:SPRING_PROFILES_ACTIVE='dev'; $env:DB_PORT='5436'; $env:DB_NAME='helper_verify'
+```
+```powershell
+docker compose -p hercare-verify --profile app up -d --build
+```
+```powershell
+Invoke-RestMethod http://localhost:8080/actuator/health/readiness
+```
+```powershell
+docker compose -p hercare-verify down
+```
+The first run downloads images (several hundred MB). CI (`backend-ci.yml`) is set to test three
+combinations (Java 17 with PostgreSQL 16, Java 21 with 17, Java 21 with PostGIS 17) once the branch is pushed.
+
+`docker-compose.yml` defaults to `postgres:16-alpine`. Its data volume cannot be opened by a different
 major version: moving to 17 means dump and restore, or a new volume name. Testcontainers can be added
 once Docker runs reliably here.

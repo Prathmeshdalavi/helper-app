@@ -20,6 +20,7 @@ import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
+import com.helper_backend.common.security.Crypto;
 import com.helper_backend.common.util.PhoneNumbers;
 import com.helper_backend.config.VisitProperties;
 
@@ -40,8 +41,10 @@ public class OnboardingService {
 	private final Audit audit;
 	private final VisitProperties rules;
 	private final Clock clock;
+	private final Crypto crypto;
 
-	public OnboardingService(Db db, Audit audit, VisitProperties rules, Clock clock) {
+	public OnboardingService(Db db, Audit audit, VisitProperties rules, Crypto crypto, Clock clock) {
+		this.crypto = crypto;
 		this.db = db;
 		this.audit = audit;
 		this.rules = rules;
@@ -53,15 +56,13 @@ public class OnboardingService {
 		db.require("Expert", "SELECT user_id FROM experts WHERE user_id = ?", expert);
 		Db.Row o = row(expert);
 		Map<String, Object> out = new LinkedHashMap<>();
-		out.put("dateOfBirth", o == null ? null : o.date("date_of_birth"));
+		out.put("dateOfBirth", o == null ? null : birthDate(o));
 		out.put("addressProofVerified", o != null && o.time("address_proof_verified_at") != null);
 		out.put("livenessVerified", o != null && o.time("liveness_verified_at") != null);
 		out.put("skillAssessed", o != null && o.time("skill_assessed_at") != null);
 		out.put("trainingPassed", o != null && current(o.time("training_passed_at")));
 		out.put("approved", o != null && current(o.time("approved_at")));
-		out.put("references", db.json("SELECT id AS \"id\", name AS \"name\", right(phone_e164, 10) AS \"phone\", "
-				+ "relation AS \"relation\", verified_at IS NOT NULL AS \"verified\" FROM expert_references "
-				+ "WHERE expert_id = ? ORDER BY created_at", expert));
+		out.put("references", references(expert));
 		out.put("missing", missing(expert));
 		out.put("clearedForSensitiveServices", clearedForHighRisk(expert));
 		out.put("enforced", rules.strictOnboarding());
@@ -73,7 +74,7 @@ public class OnboardingService {
 	public List<String> missing(UUID expert) {
 		Db.Row o = row(expert);
 		List<String> out = new ArrayList<>();
-		if (o == null || o.date("date_of_birth") == null) {
+		if (o == null || birthDate(o) == null) {
 			out.add("DATE_OF_BIRTH");
 		}
 		for (String doc : List.of("aadhaar", "photo")) {
@@ -123,7 +124,7 @@ public class OnboardingService {
 	@Transactional(readOnly = true)
 	public void requireMayWork(UUID expert) {
 		Db.Row o = row(expert);
-		if (o != null && o.date("date_of_birth") != null && underAge(o.date("date_of_birth"))) {
+		if (o != null && birthDate(o) != null && underAge(birthDate(o))) {
 			throw new ApiException(ErrorCode.KYC_REQUIRED, "You must be 18 or older to take visits");
 		}
 		if (rules.strictOnboarding() && !missing(expert).isEmpty()) {
@@ -137,8 +138,8 @@ public class OnboardingService {
 					Map.of("dateOfBirth", "You must be 18 or older"));
 		}
 		ensure(expert);
-		if (db.update("UPDATE expert_onboarding SET date_of_birth = ?, updated_at = now() WHERE expert_id = ? "
-				+ "AND approved_at IS NULL", dob, expert) == 0) {
+		if (db.update("UPDATE expert_onboarding SET date_of_birth_enc = ?, date_of_birth = NULL, updated_at = now() "
+				+ "WHERE expert_id = ? AND approved_at IS NULL", crypto.encryptText(dob.toString()), expert) == 0) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Approved details can only be changed by support");
 		}
 	}
@@ -152,8 +153,12 @@ public class OnboardingService {
 		if (db.count("SELECT count(*) FROM expert_references WHERE expert_id = ?", expert) >= 5) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "You can add up to five references");
 		}
-		db.update("INSERT INTO expert_references (expert_id, name, phone_e164, relation) VALUES (?, ?, ?, ?) "
-				+ "ON CONFLICT DO NOTHING", expert, name.trim(), e164, relation.trim());
+		String national = PhoneNumbers.toNational(e164);
+		if (references(expert).stream().noneMatch(r -> national.equals(r.get("phone")))) {
+			db.update("INSERT INTO expert_references (expert_id, name_enc, phone_enc, relation_enc) VALUES (?, ?, ?, ?)",
+					expert, crypto.encryptText(name.trim()), crypto.encryptText(e164),
+					crypto.encryptText(relation.trim()));
+		}
 	}
 
 	public void verifyReference(UUID admin, UUID expert, UUID reference) {
@@ -170,7 +175,8 @@ public class OnboardingService {
 		db.require("Expert", "SELECT user_id FROM experts WHERE user_id = ? FOR UPDATE", expert);
 		ensure(expert);
 		if (dob != null) {
-			db.update("UPDATE expert_onboarding SET date_of_birth = ? WHERE expert_id = ?", dob, expert);
+			db.update("UPDATE expert_onboarding SET date_of_birth_enc = ?, date_of_birth = NULL WHERE expert_id = ?",
+					crypto.encryptText(dob.toString()), expert);
 		}
 		mark(expert, "address_proof_verified_at", addressProof);
 		mark(expert, "liveness_verified_at", liveness);
@@ -179,7 +185,7 @@ public class OnboardingService {
 		if (Boolean.TRUE.equals(approved)) {
 			List<String> open = new ArrayList<>(missing(expert));
 			open.remove("APPROVAL");
-			if (!open.isEmpty() || underAge(row(expert).date("date_of_birth"))) {
+			if (!open.isEmpty() || underAge(birthDate(row(expert)))) {
 				throw new ApiException(ErrorCode.INVALID_STATE, "Still missing: " + String.join(", ", open));
 			}
 		}
@@ -204,6 +210,24 @@ public class OnboardingService {
 			db.update("UPDATE expert_onboarding SET " + column + " = ? WHERE expert_id = ?",
 					value ? clock.instant() : null, expert);
 		}
+	}
+
+	private LocalDate birthDate(Db.Row o) {
+		return o.str("date_of_birth_enc") == null ? o.date("date_of_birth")
+				: LocalDate.parse(crypto.decryptText(o.str("date_of_birth_enc")));
+	}
+
+	private List<Map<String, Object>> references(UUID expert) {
+		return db.rows("SELECT * FROM expert_references WHERE expert_id = ? ORDER BY created_at", expert).stream()
+				.map(r -> {
+					Map<String, Object> out = new LinkedHashMap<>();
+					out.put("id", r.uuid("id"));
+					out.put("name", crypto.reveal(r.str("name_enc"), r.str("name")));
+					out.put("phone", PhoneNumbers.toNational(crypto.reveal(r.str("phone_enc"), r.str("phone_e164"))));
+					out.put("relation", crypto.reveal(r.str("relation_enc"), r.str("relation")));
+					out.put("verified", r.time("verified_at") != null);
+					return out;
+				}).toList();
 	}
 
 	private void ensure(UUID expert) {
