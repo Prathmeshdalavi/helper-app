@@ -20,6 +20,7 @@ on one development machine with test databases; nothing was deployed and no real
 | 11 | With PostGIS installed, upgrading a database stopped at V11 to V13 failed | Spatial indexes are created only once the outline column exists |
 | 12 | Hindi and Marathi printed as `?` in PDF exports | Embedded Noto Sans Devanagari (SIL OFL 1.1), shaped by the JDK |
 | 13 | With `payout.refund-approval-limit-paise` set, a complaint refund above it failed with `500` (wrong column name) | Fixed; tested |
+| 14 | A dashboard on another origin could not read a download's file name or its `X-Truncated` flag | Both headers are exposed |
 
 An earlier fix in this step also booked kept cancellation and no-show fees as platform revenue. Who receives
 them is not decided, so that was withdrawn: they stay in `CUSTOMER_FUNDS` ([open decisions](open-decisions.md)).
@@ -72,6 +73,23 @@ cut off, requests answered `500` without internal detail (up to 5 s), readiness 
 returned within a second of the database coming back, without a restart. A backend killed with 40 bookings in
 flight: retrying with the same keys on the other gave exactly one booking and one payment each. A failing push
 provider does not affect bookings; a refund that times out leaves the visit unchanged.
+
+## Tests and continuous integration
+
+235 tests, none failed or skipped, locally on Java 17 and 21. CI for commit `529d097`
+([run](https://github.com/Prathmeshdalavi/helper-app/actions/runs/48046530014)) passed all three jobs, each
+with 235 of 235: Java 17 with PostgreSQL 16.16, Java 21 with PostgreSQL 17.12, and Java 21 with PostgreSQL 17.5
+and PostGIS 3.5.2. Each job also started the production image, applied 16 of 16 migrations (77 tables, same
+schema), restarted it, refused a development secret and built a Devanagari PDF inside it. Commit `fdec3de`,
+the first of this step, failed one upgrade test in the PostGIS job (defect 11).
+
+## Admin Dashboard readiness
+
+The backend is ready for the dashboard to be built against it: sign-in with password and code, roles, lists
+with filters and exports, configuration with approval, dashboard figures and money routes, described in the
+[integration guide](admin-integration-guide.md). `admin-web` itself is still a placeholder, its
+[dependencies](frontend-security-advisories.md) need upgrading, and payments, payouts, SMS, push and maps are
+simulated. This is not production readiness.
 
 ## Open items
 

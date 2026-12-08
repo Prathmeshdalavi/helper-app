@@ -315,6 +315,16 @@ class AdminManagementIntegrationTest extends IntegrationTestSupport {
 	/** The spreadsheet formats must keep Devanagari text; the PDF is covered by PdfExportTest. */
 	@Test
 	void hindiAndMarathiSurviveTheApiAndSpreadsheetExports() throws Exception {
+		// A dashboard on its own origin can send what money routes need and read what downloads return.
+		var preflight = mvc.perform(MockMvcRequestBuilders.options("http://api.example.test/api/v1/admin/records/zones")
+				.header("Origin", "http://localhost").header("Access-Control-Request-Method", "GET")
+				.header("Access-Control-Request-Headers", "authorization,idempotency-key")).andReturn().getResponse();
+		assertThat(preflight.getStatus()).isEqualTo(200);
+		var crossOrigin = mvc.perform(MockMvcRequestBuilders.get("http://api.example.test/api/v1/app/config")
+				.header("Origin", "http://localhost")).andReturn().getResponse();
+		assertThat(crossOrigin.getHeader("Access-Control-Expose-Headers")).contains("X-Truncated",
+				"Content-Disposition");
+
 		Login boss = signIn("SUPER_ADMIN");
 		String name = "प्रतीक्षा ऱ्हाणे ज़ोया";
 		Login customer = customer();
