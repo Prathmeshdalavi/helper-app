@@ -53,7 +53,9 @@ public class ZoneService {
 	@Transactional(readOnly = true)
 	public boolean usesPostgis() {
 		if (postgis == null) {
-			postgis = db.count("SELECT count(*) FROM pg_extension WHERE extname = 'postgis'") > 0;
+			// Installed and reachable from here, the same test the index script uses.
+			postgis = db.count("SELECT count(*) WHERE to_regprocedure('st_makepoint(double precision, double precision)') "
+					+ "IS NOT NULL") > 0;
 		}
 		return postgis;
 	}

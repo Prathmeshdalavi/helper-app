@@ -23,6 +23,7 @@ for (const file of walk(sources).filter((f) => f.endsWith('.java'))) {
 }
 
 const classes = new Map();
+const broken = [];
 let java = 'unknown';
 const files = existsSync(reports) ? readdirSync(reports).filter((f) => /^TEST-.*\.xml$/.test(f)) : [];
 for (const name of files) {
@@ -34,6 +35,11 @@ for (const name of files) {
   const row = classes.get(id) ?? { tests: 0, failures: 0, errors: 0, skipped: 0 };
   for (const key of Object.keys(row)) row[key] += Number(attribute(key));
   classes.set(id, row);
+  // The failing test and exception type only: the full output stays in the uploaded reports.
+  for (const chunk of xml.split('<testcase ').slice(1)) {
+    const kind = chunk.match(/<(?:failure|error) [^>]*?type="([^"]*)"/)?.[1];
+    if (kind) broken.push(`${id}.${chunk.match(/^name="([^"]*)"/)?.[1]}: ${kind}`);
+  }
   java = xml.match(/<property name="java.version" value="([^"]*)"/)?.[1] ?? java;
 }
 
@@ -61,6 +67,7 @@ const line = `Java ${java}: ${total.tests} tests, ${passed} passed, ${total.fail
   + `${total.errors} errors, ${total.skipped} skipped, ${classes.size} of ${expected.size} test classes`;
 console.log(line);
 problems.forEach((p) => console.log(`  PROBLEM: ${p}`));
+broken.forEach((b) => console.log(`  FAILED: ${b}`));
 
 if (process.env.GITHUB_STEP_SUMMARY) {
   const rows = [...classes].sort().map(([id, r]) =>
@@ -74,6 +81,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     '', '<details><summary>By class</summary>', '',
     '| Class | Tests | Failed | Errors | Skipped |', '|---|---|---|---|---|', ...rows, '', '</details>', '',
   ].join('\n'));
+  broken.forEach((b) => console.log(`::error title=Failed test::${b}`));
   console.log(`::${problems.length ? 'error' : 'notice'} title=Test counts::${line}`);
 }
 process.exit(problems.length ? 1 : 0);
