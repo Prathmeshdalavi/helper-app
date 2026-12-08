@@ -9,6 +9,7 @@ import java.util.Map;
 
 import javax.sql.DataSource;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -25,7 +26,7 @@ import jakarta.annotation.PreDestroy;
  * correct across several app instances without extra infrastructure. Each hit commits at
  * once, so a rejected request still counts even if the caller rolls back.
  *
- * <p>It has a small connection pool of its own. Callers usually hold a transaction, and taking
+ * <p>It has a small connection pool of its own (DB_RATE_LIMIT_POOL_SIZE). Callers usually hold a transaction, and taking
  * a second connection from the same pool let a burst of requests hold every connection while
  * each waited for one more, which failed all of them.
  */
@@ -41,11 +42,12 @@ public class RateLimiter {
 
 	private final HikariDataSource own;
 
-	public RateLimiter(DataSource main, Clock clock) throws java.sql.SQLException {
+	public RateLimiter(DataSource main, Clock clock, @Value("${platform.db.rate-limit-pool-size:3}") int poolSize)
+			throws java.sql.SQLException {
 		HikariConfig config = new HikariConfig();
 		main.unwrap(HikariDataSource.class).copyStateTo(config);
 		config.setPoolName("rate-limit");
-		config.setMaximumPoolSize(3);
+		config.setMaximumPoolSize(poolSize);
 		config.setMinimumIdle(1);
 		config.setAutoCommit(true);
 		this.own = new HikariDataSource(config);
