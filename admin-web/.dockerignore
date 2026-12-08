@@ -1,0 +1,12 @@
+# Nothing built, installed or local goes into the image build.
+node_modules
+dist
+docs
+coverage
+test-results
+playwright-report
+e2e/.state.json
+.env
+.env.*
+*.log
+test-results-report

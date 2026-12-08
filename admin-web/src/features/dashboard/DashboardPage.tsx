@@ -1,15 +1,28 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Alert, Card, DatePicker, Skeleton, Statistic, Table, Tooltip } from "antd";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { cell } from "@/components/cells";
-import { Chart } from "@/components/Chart";
+import type { Chart as ChartType } from "@/components/Chart";
 import { Load, Page } from "@/components/Page";
 import type { RecordPage, Row } from "@/components/RecordTable";
 import { useCan } from "@/features/auth/permissions";
+import { useChunk } from "@/hooks/useChunk";
 import { label, money, onDay, todayInIndia } from "@/lib/format";
 import { fetchDashboard } from "./api";
+
+// The chart library is large and the figures should not wait for it. Its download starts as soon as
+// this page's code arrives, alongside the requests for the data.
+const loadChart = () => import("@/components/Chart");
+void loadChart().catch(() => undefined);
+
+function Chart(props: ComponentProps<typeof ChartType>) {
+  const chunk = useChunk(loadChart);
+  if (!chunk) return <Skeleton active />;
+  if (chunk === "failed") return <Alert type="error" title="The chart could not be loaded. Reload the page." />;
+  return <chunk.Chart {...props} />;
+}
 
 const ACTIVE = ["CONFIRMED", "ASSIGNED", "ARRIVED", "IN_PROGRESS"];
 

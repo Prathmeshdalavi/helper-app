@@ -32,6 +32,9 @@ test("tokens stay out of web storage, a reload keeps the session, sign out ends 
   const cookie = (await context.cookies()).find((c) => c.name === "admin_refresh");
   expect(cookie?.httpOnly).toBe(true);
   expect(cookie?.sameSite).toBe("Strict");
+  expect(cookie?.path).toBe("/api/v1/auth/admin");
+  // Set when the backend runs with its production cookie setting (the dev profile drops Secure).
+  if (process.env.E2E_SECURE_COOKIE) expect(cookie?.secure).toBe(true);
   expect(await page.evaluate(() => document.cookie)).not.toContain("admin_refresh");
 
   await page.reload();

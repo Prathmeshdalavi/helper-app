@@ -28,6 +28,16 @@ every reload. The Vite server and nginx forward `/api` for this reason.
 
 In production serve it over HTTPS only, so the refresh cookie is sent.
 
+## Docker
+
+```
+docker build -t hercare-admin-web .
+docker run -p 8088:80 -e API_UPSTREAM=http://backend:8080 hercare-admin-web
+```
+
+The container serves plain HTTP; put TLS in front of it and pass the original `Host` and
+`X-Forwarded-Proto`. `bash scripts/container-check.sh <url>` checks a running one.
+
 ## Checks
 
 ```

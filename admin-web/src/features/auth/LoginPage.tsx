@@ -1,7 +1,8 @@
 import { LockOutlined, MailOutlined, SafetyOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Form, Input, Typography } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@/api/client";
+import { loadSignedIn } from "@/app/loadSignedIn";
 import { signIn, type LoginReply } from "./session";
 import { useSession } from "./store";
 
@@ -14,6 +15,11 @@ export function LoginPage() {
   const [credentials, setCredentials] = useState({ email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // The password was accepted: fetch the rest of the dashboard while the code is being typed.
+  useEffect(() => {
+    if (step !== "password") loadSignedIn().catch(() => undefined);
+  }, [step]);
 
   async function submit(values: { email?: string; password?: string; code?: string }) {
     const email = values.email ?? credentials.email;

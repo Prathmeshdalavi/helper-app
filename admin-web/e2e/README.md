@@ -25,5 +25,12 @@ Run them again only after recreating the database and seeding.
 | `E2E_PSQL` | `psql` on the PATH |
 | `E2E_BROWSER` | `msedge` (an installed browser; nothing is downloaded) |
 | `SCREENSHOTS=1` | also saves page pictures to `docs/screenshots` |
+| `E2E_BASE_URL` | test an already running dashboard (the nginx image) instead of building one |
+| `E2E_SECURE_COOKIE=1` | expect a `Secure` refresh cookie (backend started with `--admin.insecure-cookie=false`) |
+
+## Load times
+
+With the same seeded backend and a running dashboard, `node e2e/performance.mjs` reports the median of
+five cold visits, unthrottled and on a slow connection.
 
 `.state.json` holds the test authenticator secrets of the last seed. It is ignored by git.

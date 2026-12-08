@@ -1,9 +1,30 @@
+# Behind a TLS terminator the browser's scheme arrives in X-Forwarded-Proto; keep it.
+map $http_x_forwarded_proto $forwarded_proto {
+  default $http_x_forwarded_proto;
+  ""      $scheme;
+}
+
+# The port the browser used, if it is not the scheme's own. Without it a backend that trusts
+# X-Forwarded-Proto assumes 80 or 443 and refuses the dashboard's requests as another origin.
+map $http_host $forwarded_port {
+  default                  "";
+  "~:(?<browser_port>[0-9]+)$" $browser_port;
+}
+
 server {
   listen 80;
   root /usr/share/nginx/html;
   index index.html;
   server_tokens off;
 
+  gzip on;
+  gzip_comp_level 6;
+  gzip_min_length 1024;
+  gzip_vary on;
+  # Only the static files: API replies are not compressed here.
+  gzip_types text/css application/javascript image/svg+xml;
+
+  # Declared once here. A location with its own add_header would silently drop all of these.
   add_header X-Content-Type-Options nosniff always;
   add_header X-Frame-Options DENY always;
   add_header Referrer-Policy no-referrer always;
@@ -12,13 +33,23 @@ server {
   # Same origin as the dashboard, so the refresh cookie (SameSite=Strict) works without CORS.
   location /api/ {
     proxy_pass ${API_UPSTREAM};
-    proxy_set_header Host $host;
+    # With the port, or the backend would take the browser's own requests for another origin.
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Proto $forwarded_proto;
+    proxy_set_header X-Forwarded-Port $forwarded_port;
     client_max_body_size 6m;
   }
 
+  # File names carry a hash of their content, so they can be kept for a long time.
+  location /assets/ {
+    expires 1y;
+    try_files $uri =404;
+  }
+
+  # The page that names those files is checked every time, so a new release is picked up.
   location / {
+    expires -1;
     try_files $uri /index.html;
   }
 }
