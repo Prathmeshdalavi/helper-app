@@ -1335,3 +1335,59 @@ Response `data`:
 ```json
 {"stories":[{"scene":"earn","title":"Peak hours","body":"Mornings from 8 to 11 have the most requests. Be online early."}],"updates":[{"kind":"info","title":"Sample update","body":"Written by the API sample generator.","daysAgo":0}]}
 ```
+
+## Added later
+
+Request and response shapes: `openapi.json` or Swagger. Rules: [business rules](../../docs/business-rules.md).
+
+| Method | Path (under /api/v1) | Who |
+|---|---|---|
+| POST | /admin/accounts | Admin |
+| POST | /admin/bookings/{id}/assign | Admin |
+| GET | /admin/bookings/{id}/candidates | Admin |
+| GET | /admin/complaints | Admin |
+| PUT | /admin/complaints/{id} | Admin |
+| GET | /admin/coupons | Admin |
+| PUT | /admin/coupons | Admin |
+| GET | /admin/experts/{id}/onboarding | Admin |
+| PUT | /admin/experts/{id}/onboarding | Admin |
+| PUT | /admin/experts/{id}/references/{referenceId}/verify | Admin |
+| PUT | /admin/experts/{id}/zones | Admin |
+| GET | /admin/incidents | Admin |
+| POST | /admin/incidents/{id}/resolve | Admin |
+| GET | /admin/kyc-reverification | Admin |
+| GET | /admin/ledger/trial-balance | Admin |
+| POST | /admin/payouts/{id}/approve | Admin |
+| GET | /admin/zones | Admin |
+| PUT | /admin/zones | Admin |
+| POST | /auth/admin/login | Public |
+| POST | /auth/admin/logout | Public |
+| POST | /auth/admin/refresh | Public |
+| GET | /bookings/{id}/receipt | Customer |
+| POST | /bookings/{id}/reschedule | Customer |
+| POST | /bookings/{id}/tip | Customer |
+| POST | /bookings/{id}/worker-no-show | Customer |
+| GET | /chat/{bookingId}/messages | Signed in |
+| POST | /chat/{bookingId}/messages | Signed in |
+| POST | /experts/me/jobs/{id}/customer-no-show | Worker |
+| GET | /experts/me/onboarding | Worker |
+| PUT | /experts/me/onboarding/date-of-birth | Worker |
+| POST | /experts/me/onboarding/references | Worker |
+| GET | /notifications | Signed in |
+| DELETE | /notifications/devices | Signed in |
+| PUT | /notifications/devices | Signed in |
+| PUT | /notifications/preferences | Signed in |
+| POST | /notifications/read | Signed in |
+| POST | /safety/bookings/{id}/block | Signed in |
+| POST | /safety/bookings/{id}/call | Signed in |
+| POST | /safety/bookings/{id}/check-in | Signed in |
+| POST | /safety/bookings/{id}/complaints | Signed in |
+| DELETE | /safety/bookings/{id}/share | Signed in |
+| POST | /safety/bookings/{id}/share | Signed in |
+| POST | /safety/consents | Signed in |
+| GET | /safety/contacts | Signed in |
+| POST | /safety/contacts | Signed in |
+| DELETE | /safety/contacts/{id} | Signed in |
+| POST | /shared/visit | Public |
+| GET | /zones/check | Signed in |
+| POST | /zones/waitlist | Signed in |

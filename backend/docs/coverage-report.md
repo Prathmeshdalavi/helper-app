@@ -4,26 +4,20 @@
 
 | Item | Result |
 |---|---|
-| Screens and sheets analysed | 32 customer, 32 worker, 1 admin = 65 |
-| App screens that need backend data or actions | 60 |
-| ...fully served by the backend | 38 |
-| ...served with a stated limitation (provider, manual step, or undecided rule) | 22 |
-| API operations implemented | 115 (27 of them admin) |
-| API operations answered successfully against the running server | 115 of 115 |
-| Database | 10 Flyway migrations (V1 to V4 unchanged), 48 application tables |
-| Automated tests (clean `mvn verify`, PostgreSQL 18) | 111 run, 0 failures, 0 errors, 0 skipped |
-| Screens integrated in the apps | 0: both apps still run on demo data (frontend work) |
+| API operations | 164 (OpenAPI export) |
+| Database | 12 Flyway migrations (V1 to V4 unchanged), 72 application tables |
+| Backend tests (PostgreSQL 18) | 127 run, 0 failures, 0 errors, 0 skipped |
+| App integration | both apps are connected for their existing screens; features added in V11 and V12 have no screens |
 
-"Complete" means the backend side is implemented and verified. It does **not** mean the screen works in the
-app: no frontend file was changed. "Automated + live" means the screen's main flow is in the integration
-tests and its endpoints were called on a running server; it does not mean every validation branch is tested.
+Current classification by module: [module status](../../docs/module-status.md). The screen table below was
+written before the apps were connected: read its last column ("Waiting for frontend") as historical.
 
 ## Verified locally
 
 - Start, health, liveness, readiness; Swagger and OpenAPI in dev, absent in prod.
 - Full customer and worker journey over real HTTP, including refresh rotation and logout.
 - Role and ownership checks; concurrent payment, booking creation, offer, payout and overtime requests.
-- Upgrade of a V4 database holding an account to V10 with the data intact.
+- Upgrade of a copy of a V2 database holding accounts to V12 with the rows intact.
 - Prod profile refuses to start without secrets, with sandbox payments, or with the log SMS sender.
 - Backup script and restore into a new database; restore refuses an existing one.
 - Run script against a database owned by a non-superuser.
@@ -32,8 +26,8 @@ tests and its endpoints were called on a running server; it does not mean every 
 
 - Docker image and `docker compose` (no Docker daemon on the machine) and the GitHub Actions run (nothing pushed).
 - PostgreSQL 16, the version in compose and CI (tests ran on 18).
-- Any real SMS, payment, payout, maps or push integration; load or penetration testing.
-- The apps against this backend.
+- Any real SMS, payment, payout, maps or push integration; penetration testing; write or large-data load.
+- The apps on a physical phone against the V12 backend.
 
 ## Screen by screen
 
@@ -58,7 +52,7 @@ tests and its endpoints were called on a running server; it does not mean every 
 | Customer | `booking/payment_status_screen` | Result and retry | GET /payments/{id}; webhook | payments, payment_events | UPI needs a gateway | Automated + live | Waiting for frontend |
 | Customer | `booking/bookings_tab` | History | GET /bookings | bookings | Complete | Automated + live | Waiting for frontend |
 | Customer | `booking/booking_detail_screen` | Live status, codes, expert | GET /bookings/{id} | bookings, booking_status_history | Complete | Automated + live | Waiting for frontend |
-| Customer | `booking/booking_sheets` | Cancel with fee rules | POST /bookings/{id}/cancel; GET /refunds | bookings, refunds | Complete; reschedule not built (coming soon) | Automated + live | Waiting for frontend |
+| Customer | `booking/booking_sheets` | Cancel with fee rules | POST /bookings/{id}/cancel; GET /refunds | bookings, refunds | Complete; reschedule API built, app shows "coming soon" | Automated + live | Waiting for frontend |
 | Customer | `booking/extend_sheet` | Extend visit | GET /booking/extend-options; POST /bookings/{id}/extend | booking_options, payments | Complete | Automated + live | Waiting for frontend |
 | Customer | `booking/rating_sheet` | Rate, extra star, favourite | POST /bookings/{id}/rating; PUT .../favourite | booking_ratings, favourite_experts, coin_entries | Complete | Automated + live | Waiting for frontend |
 | Customer | `account/experts_screen` | Visited experts | GET /customers/me/experts | bookings, favourite_experts | Complete | Automated + live | Waiting for frontend |
@@ -113,8 +107,8 @@ tests and its endpoints were called on a running server; it does not mean every 
 | Payment gateway | UPI payments, top-up, refunds to source | interface and signed webhook ready; sandbox only |
 | Payout rail or manual process | expert payouts | recorded; manual |
 | Maps / routing | real ETA, directions | fixed ETA, straight-line distance |
-| Push notifications | job offers, visit status | apps must poll |
-| Telephony and chat | masked calls, worker chat | not built |
+| Push notifications | job offers, visit status | history and outbox built; delivery simulated; apps poll |
+| Telephony | masked calls | simulated; chat is built (REST and WebSocket) |
 | Object storage | multi-server uploads | encrypted local disk |
 
 ## Known limitations
@@ -128,5 +122,5 @@ tests and its endpoints were called on a running server; it does not mean every 
 
 ## Production readiness
 
-**Not production ready.** The backend is complete for local integration, but real users need SMS and payment
-providers, a payout process, a deployment with the checks above run on it, and the apps connected.
+**Not production ready.** Real users need SMS and payment
+providers, a payout process, the open decisions, and a deployment with the checks above run on it.

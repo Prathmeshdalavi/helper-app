@@ -62,6 +62,13 @@ public class LedgerService {
 		post("VISIT", "visit:" + bookingId, bookingId, lines);
 	}
 
+	/** The whole tip becomes owed to the expert. */
+	public void tipped(UUID paymentId, UUID customer, UUID expert, UUID bookingId, long paise) {
+		post("TIP", "tip:" + paymentId, bookingId, List.of(
+				new Line("CUSTOMER_FUNDS", customer, paise, 0),
+				new Line("WORKER_PAYABLE", expert, 0, paise)));
+	}
+
 	public void payoutPaid(UUID payoutId, UUID expert, long paise) {
 		post("PAYOUT", "payout:" + payoutId, null, List.of(
 				new Line("WORKER_PAYABLE", expert, paise, 0),

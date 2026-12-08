@@ -19,5 +19,6 @@ public record CreateBookingRequest(
 		@NotNull(message = "Duration is required") Integer minutes,
 		Instant startAt,
 		UUID preferredExpertId,
-		UUID addressId) {
+		UUID addressId,
+		@Size(max = 20) String couponCode) {
 }

@@ -18,7 +18,7 @@ import com.helper_backend.common.provider.Providers;
  * "none" (the default) reports the service as unavailable.
  */
 @Configuration
-@EnableConfigurationProperties(RulesProperties.class)
+@EnableConfigurationProperties({ RulesProperties.class, VisitProperties.class })
 public class ProviderConfig {
 
 	private static final Logger log = LoggerFactory.getLogger(ProviderConfig.class);

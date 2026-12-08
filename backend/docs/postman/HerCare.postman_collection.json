@@ -3394,6 +3394,364 @@
           }
         }
       ]
+    },
+    {
+      "name": "Added operations (fill ids and bodies)",
+      "item": [
+        {
+          "name": "PUT /notifications/preferences",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/notifications/preferences",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"language\": \"\",\n  \"marketing\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /experts/me/onboarding/date-of-birth",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/experts/me/onboarding/date-of-birth",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dateOfBirth\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /admin/experts/{id}/references/{referenceId}/verify",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/experts/{{id}}/references/{{referenceId}}/verify"
+          }
+        },
+        {
+          "name": "GET /admin/experts/{id}/onboarding",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/experts/{{id}}/onboarding"
+          }
+        },
+        {
+          "name": "PUT /admin/experts/{id}/onboarding",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/experts/{{id}}/onboarding",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dateOfBirth\": \"\",\n  \"addressProofVerified\": true,\n  \"livenessVerified\": true,\n  \"skillAssessed\": true,\n  \"trainingPassed\": true,\n  \"approved\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /admin/coupons",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/coupons"
+          }
+        },
+        {
+          "name": "PUT /admin/coupons",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"\",\n  \"percent\": 0,\n  \"flat\": 0,\n  \"maxDiscount\": 0,\n  \"minService\": 0,\n  \"firstBookingOnly\": true,\n  \"perUserLimit\": 0,\n  \"totalLimit\": 0,\n  \"endsAt\": \"\",\n  \"active\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /shared/visit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/shared/visit",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /safety/bookings/{id}/share",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/safety/bookings/{{id}}/share"
+          }
+        },
+        {
+          "name": "DELETE /safety/bookings/{id}/share",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/safety/bookings/{{id}}/share"
+          }
+        },
+        {
+          "name": "POST /safety/bookings/{id}/check-in",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/safety/bookings/{{id}}/check-in",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"safe\": true,\n  \"note\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /experts/me/onboarding/references",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/experts/me/onboarding/references",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"phone\": \"\",\n  \"relation\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /experts/me/jobs/{id}/customer-no-show",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/experts/me/jobs/{{id}}/customer-no-show"
+          }
+        },
+        {
+          "name": "POST /bookings/{id}/worker-no-show",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/bookings/{{id}}/worker-no-show",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resolution\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /bookings/{id}/tip",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/bookings/{{id}}/tip",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 0,\n  \"payment\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /bookings/{id}/reschedule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/bookings/{{id}}/reschedule",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startAt\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /admin/incidents/{id}/resolve",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/incidents/{{id}}/resolve"
+          }
+        },
+        {
+          "name": "GET /experts/me/onboarding",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/experts/me/onboarding"
+          }
+        },
+        {
+          "name": "GET /bookings/{id}/receipt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/bookings/{{id}}/receipt"
+          }
+        },
+        {
+          "name": "GET /admin/kyc-reverification",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/kyc-reverification"
+          }
+        },
+        {
+          "name": "GET /admin/incidents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/incidents"
+          }
+        }
+      ]
     }
   ]
 }

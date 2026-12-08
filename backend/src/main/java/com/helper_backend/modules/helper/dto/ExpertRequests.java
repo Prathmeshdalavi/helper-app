@@ -41,7 +41,8 @@ public final class ExpertRequests {
 	}
 
 	public record Location(@NotNull @DecimalMin("-90") @DecimalMax("90") Double latitude,
-			@NotNull @DecimalMin("-180") @DecimalMax("180") Double longitude) {
+			@NotNull @DecimalMin("-180") @DecimalMax("180") Double longitude,
+			@DecimalMin("0") Double accuracyMeters) {
 	}
 
 	public record StartCode(@NotNull @Pattern(regexp = "^[0-9]{4}$", message = "Enter the 4 digit code") String code) {

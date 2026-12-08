@@ -25,6 +25,7 @@ import com.helper_backend.modules.auth.service.RateLimiter;
 import com.helper_backend.modules.zone.ZoneService;
 import com.helper_backend.modules.booking.dto.BookingRequests;
 import com.helper_backend.modules.booking.dto.CreateBookingRequest;
+import com.helper_backend.modules.coupon.CouponService;
 import com.helper_backend.modules.payment.dto.PayRequest;
 import com.helper_backend.modules.payment.service.PaymentService;
 
@@ -48,11 +49,13 @@ public class BookingService {
 	private final SecureRandom random = new SecureRandom();
 
 	private final ZoneService zones;
+	private final CouponService coupons;
 
 	public BookingService(Db db, ScheduleRules schedule, BookingViews views, BookingLog log, AddressService addresses,
 			PaymentService payments, RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock,
-			ZoneService zones) {
+			ZoneService zones, CouponService coupons) {
 		this.zones = zones;
+		this.coupons = coupons;
 		this.db = db;
 		this.schedule = schedule;
 		this.views = views;
@@ -146,7 +149,10 @@ public class BookingService {
 			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "That helper is no longer available");
 		}
 		Db.Row address = addresses.forBooking(customer, req.addressId());
-		int service = option.num("price_paise") + surcharge;
+		int price = option.num("price_paise") + surcharge;
+		boolean coded = req.couponCode() != null && !req.couponCode().isBlank();
+		int discount = coded ? coupons.discount(req.couponCode(), customer, price) : 0;
+		int service = price - discount;
 		int fee = rules.platformFeePaise();
 		int tax = schedule.taxPaise(service);
 		UUID id = UUID.randomUUID();
@@ -154,13 +160,16 @@ public class BookingService {
 				INSERT INTO bookings (id, code, customer_id, service_title, kind, status, start_at, minutes,
 				    service_paise, original_paise, platform_fee_paise, tax_paise, total_paise,
 				    address_label, address_line1, address_line2, latitude, longitude,
-				    preferred_expert_id, eta_minutes, check_in_code, check_out_code)
+				    preferred_expert_id, eta_minutes, check_in_code, check_out_code, discount_paise)
 				VALUES (?, 'HC' || nextval('booking_code_seq'), ?, ?, ?, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?,
-				    ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				""", id, customer, req.serviceTitle(), req.kind(), start, req.minutes(), service,
 				option.num("original_price_paise") + surcharge, fee, tax, service + fee + tax, address.str("label"),
 				address.str("line1"), address.str("line2"), address.dbl("latitude"), address.dbl("longitude"),
-				preferred, instant ? rules.defaultEtaMinutes() : null, code(), code());
+				preferred, instant ? rules.defaultEtaMinutes() : null, code(), code(), discount);
+		if (coded) {
+			coupons.redeemed(req.couponCode(), customer, id, discount);
+		}
 		zones.requireServiceable(id);
 		log.status(id, "PENDING_PAYMENT", customer);
 		return get(customer, id);

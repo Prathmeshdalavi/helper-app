@@ -1,61 +1,61 @@
-# Business rules: what is applied, where the apps disagree, what is undecided
+# Business rules: what the backend applies
 
-## Where an approved rule contradicts the existing apps
+Conflicts with the apps, chosen values and open decisions are in the [decision table](decision-table.md).
 
-The apps were not changed, so the app behaviour stays the default where applying the rule would break
-a screen or make its text untrue. **Product owners must decide; the frontend developer then updates the app.**
+## Booking and dispatch
+- Instant and scheduled booking, up to 7 days ahead; instant bookings 06:00 to 22:00 IST.
+- Offers go to eligible experts; the first to accept wins; offers expire after 60 s; an instant visit
+  nobody takes within 300 s is refunded. One live visit per expert.
+- Search radius 3 km, then 5 km, and expert zones: only when a position under 60 s old is known.
+- Service areas Mumbai, Navi Mumbai and Thane (provisional circles); an address with coordinates outside
+  them is refused and can join the waitlist. App addresses carry no coordinates yet.
+- Arrival within 100 m when a fresh position is known; positions less accurate than 50 m are ignored.
+- Manual assignment ranked ETA 40, distance 25, rating 15, experience 10, fairness 10. The scaling caps
+  (30 min, 5 km, 5 stars, 100 visits, 20 a week) are this implementation's assumption.
 
-| Rule | Apps today | Backend now | To switch |
-|---|---|---|---|
-| Six-digit OTP | four boxes, auto-submits at 4 | dev/test: 4, **prod: 6 (apps cannot sign in until updated)** | `security.otp.length` |
-| Resend after 60 s | resend button after 20 s | 60 s (security rule wins; an early tap shows "please wait") | app timer |
-| Minimum booking 60 min | offers 30 min; extends by 15/45 | offered durations unchanged | `booking_options` rows |
-| Cancellation (50% after arrival, free until 30 min before) | text says free until 2 hours before, then ₹49 | app text applied | `rules.cancellation-policy=APPROVED` plus the two undecided fees |
-| Worker gets 90% of pre-tax value | rate card shows hourly rates by level | level rates | `rules.earnings-model=COMMISSION` |
-| UPI-only prepaid | wallet and UPI | both | product decision |
-| Tax-inclusive price, fee included | bill shows fee and tax added | as the app shows | needs new prices from product |
-| Starting price ₹99/hour | seeded app prices (from ₹129 for an hour slot) | app prices unchanged | product decision |
-| Service completion OTP | worker app may finish without it | verified when sent, not required | app must always send it |
-| 4-digit service codes | four boxes | 4 digits | app first |
+## Changes to a visit
+- **Reschedule:** scheduled visits, once, free, until the cancellation cut-off (2 h under the app policy),
+  only to a slot with the same price.
+- **Customer no-show:** after 15 minutes at the door the expert can report it; 50% is kept.
+- **Worker no-show:** 15 minutes past the promised time the customer chooses another expert or a full refund.
+  No charge to the worker is applied (amount undecided).
+- **Reminder** 30 minutes before a scheduled visit; **overdue alert** 30 minutes past its end.
 
-## Applied now
+## Money
+- Server-side prices only. Tips: one per completed visit, all to the expert.
+- Coupons: only what an administrator configures; none exist by default. Discount comes off the service
+  price before tax, on new bookings that send `couponCode`.
+- Receipts for completed visits and paid cancellations. **Not GST tax invoices.**
+- Append-only ledger; maker-checker on payouts; 24 h hold after a payout account change.
+- Kept cancellation and no-show fees stay in `CUSTOMER_FUNDS` until a beneficiary is decided.
 
-Instant and scheduled booking; 7 days ahead; instant bookings 06:00 to 22:00 IST; broadcast offers with
-atomic first acceptance, 60 s expiry, instant visits refunded after 300 s unassigned; one live visit per
-worker; search radius 3 km then 5 km and worker zones (only when a position under 60 s old is known);
-zones and waitlist (nothing restricted until operations enters a zone); manual assignment with ranking
-weights 40/25/15/10/10; blocking; complaints within 24 h (safety any time) with part or full refund;
-maker-checker on payouts; 24 h hold after a payout account change; two emergency contacts; location
-history kept 30 days and chat 90 days (kept longer when a complaint exists); OTP 3 minutes, 3 attempts,
-15 minute lockout, 5 per hour and 10 per day; access 15 minutes, refresh 7 days with rotation.
+## Workers
+- Online needs a profile and verified Aadhaar, photo and police documents; under-18s are refused.
+- **Baby care and elder care** additionally need training passed, current police verification and two
+  verified references, for both automatic offers and manual assignment.
+- Recorded but enforced only with `visit.strict-onboarding=true`: date of birth, address proof, liveness,
+  skill assessment, bank or UPI, two emergency contacts, agreement, manual approval, yearly re-check.
 
-The ranking scales each input to 0..1 (30 minutes, 5 km, 5 stars, 100 visits, 20 visits a week). Those
-caps are an assumption of this implementation.
+## Safety, messages and data
+- Two emergency contacts; blocking; complaints within 24 h (safety any time); SOS.
+- Share a visit with a trusted person for 24 h (no address or phone numbers; location only while live).
+- "Are you safe" check-ins; a "no" opens an incident.
+- Notifications in English, Hindi or Marathi (wording needs native review). Marketing consent is stored;
+  no marketing is sent.
+- Location history 30 days, chat 90 days (kept when a complaint exists).
+- OTP 3 minutes, 3 attempts, 15 minute lockout, 5 per hour and 10 per day; access token 15 minutes,
+  refresh 7 days with rotation.
 
-## Undecided: not implemented on purpose
+## Not built
+Travel charges and multi-service pricing (undecided); admin-editable surge (the peak surcharge is a
+setting); worker approval of extensions; automatic 15-day payout batches; customer referrals; GST invoices
+and gateway reconciliation; per-device rate limits; document upload for address proof and liveness capture
+(operations records the result).
 
-- Travel charge slabs: how the prepaid reference distance is measured.
-- Multi-service pricing.
-- Cancellation fee before assignment and after acceptance; who receives each fee. Kept fees stay in `CUSTOMER_FUNDS` in the ledger until decided.
-- Whether coupons, offers and customer referrals discount a bill, and by how much.
-- Emergency cancellation and protective account restrictions.
-- Tax treatment, invoices and marketplace settlement (needs professional review).
-- Which service areas (zone centres and radii) are live.
-
-## Not built yet
-
-Worker onboarding extras (age check, address proof, liveness, skill assessment, mandatory training gate,
-agreements, references, annual re-verification; today going online needs profile plus Aadhaar, photo and
-police documents for every service); tips; admin-editable surge pricing (the peak surcharge is a setting);
-reschedule; customer and worker no-show handling; worker approval for extensions; 30 minute reminder;
-Hindi and Marathi templates; automatic 15-day payout batches; receipts, tax invoices and gateway
-reconciliation; trusted-contact location sharing; safety check-ins and overdue alerts; extra verification
-for high-risk bookings; arrival proximity check and GPS accuracy filter; per-device rate limits.
-
-## For the frontend developer (nothing here was changed)
-
-1. Six OTP boxes before production.
-2. Show the server's "please wait" message on early resend, or change the timer to 60 s.
-3. Send location (30 s available, 10 s travelling, 5 s near, 60 s on a visit) or distance rules never apply.
-4. New APIs with no screen yet: notifications and device tokens, chat (REST and `/ws/chat?bookingId=`), emergency contacts, block, complaints, masked call, zone check and waitlist.
-5. The admin dashboard is still a placeholder. Its sign-in is `POST /api/v1/auth/admin/login`.
+## For the frontend developer (no frontend file was changed)
+1. Six OTP boxes before production, and a 60 s resend timer.
+2. Send address coordinates, and worker location (30 s available, 10 s travelling, 5 s near, 60 s on a
+   visit) with `accuracyMeters`.
+3. Screens needed for: tips, reschedule, no-show, coupon code, receipt, onboarding checks and references,
+   trusted sharing, check-in, notifications and language, chat, contacts, block, complaints, call.
+4. The admin dashboard is still a placeholder. Its sign-in is `POST /api/v1/auth/admin/login`.

@@ -75,12 +75,13 @@ WAL archiving (or a managed database with point-in-time recovery), and keep copi
 1. Take a backup. 2. Deploy the new image; Flyway migrates on start. 3. Wait for readiness. 4. Smoke test
 sign-in, catalog and a booking.
 
-Rollback: redeploy the previous image tag. Migrations are forward only. V1 to V10 are additive, but an older
+Rollback: redeploy the previous image tag. Migrations are forward only. V1 to V12 remove no data, but an older
 build also expects `users.full_name` to be filled, so after expert accounts exist, prefer fixing forward.
 If the data itself is wrong, restore into a new database and repoint `DB_URL`.
 
 ## Scheduled work
 
 Inside the application, every minute: expire unanswered offers, close unpaid drafts after 30 minutes, cancel
-and fully refund visits no expert took within 60 minutes of the start, and purge old idempotency keys. It is
+and fully refund instant visits nobody took within 5 minutes (scheduled ones within 60 minutes of the start),
+send visit reminders, flag overdue visits, purge old location history, chat and idempotency keys. It is
 safe to run on several instances. Dispatch itself happens when an online expert's app polls for an offer.

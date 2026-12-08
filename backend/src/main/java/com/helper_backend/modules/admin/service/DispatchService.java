@@ -20,6 +20,7 @@ import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.helper.domain.ExpertLevel;
 import com.helper_backend.modules.helper.service.ExpertService;
 import com.helper_backend.modules.helper.service.ScheduleDay;
+import com.helper_backend.modules.onboarding.OnboardingService;
 
 /** Ranks experts for a visit and lets operations assign one by hand. */
 @Service
@@ -33,9 +34,11 @@ public class DispatchService {
 	private final Providers.Maps maps;
 	private final ScheduleDay days;
 	private final Clock clock;
+	private final OnboardingService onboarding;
 
 	public DispatchService(Db db, Audit audit, BookingLog bookingLog, ExpertService experts, Providers.Maps maps,
-			ScheduleDay days, Clock clock) {
+			ScheduleDay days, Clock clock, OnboardingService onboarding) {
+		this.onboarding = onboarding;
 		this.db = db;
 		this.audit = audit;
 		this.bookingLog = bookingLog;
@@ -77,10 +80,13 @@ public class DispatchService {
 				   AND NOT EXISTS (SELECT 1 FROM user_blocks k
 				                    WHERE (k.blocker_id = ? AND k.blocked_id = e.user_id)
 				                       OR (k.blocker_id = e.user_id AND k.blocked_id = ?))
+				   AND NOT EXISTS (SELECT 1 FROM booking_incidents i WHERE i.booking_id = ? AND i.expert_id = e.user_id
+				                    AND i.kind = 'WORKER_NO_SHOW')
 				 LIMIT 500
 				""", clock.instant().minus(Duration.ofDays(7)), b.uuid("customer_id"), b.uuid("customer_id"),
-				b.uuid("customer_id"));
-		return rows.stream().map(e -> {
+				b.uuid("customer_id"), bookingId);
+		boolean sensitive = OnboardingService.HIGH_RISK.contains(b.str("service_title"));
+		return rows.stream().filter(e -> !sensitive || onboarding.clearedForHighRisk(e.uuid("user_id"))).map(e -> {
 			Providers.Route route = b.dbl("latitude") == null || e.dbl("latitude") == null ? null
 					: maps.route(e.dbl("latitude"), e.dbl("longitude"), b.dbl("latitude"), b.dbl("longitude"));
 			Map<String, Object> out = new LinkedHashMap<>();

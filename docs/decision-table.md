@@ -1,0 +1,42 @@
+# Decisions needed: app behaviour against approved requirements
+
+Nothing in the "Approved" column that contradicts the apps has been switched on. Fill in the last column;
+the recommendation is advice, not a decision.
+
+## Conflicts
+
+| # | Existing app behaviour | Approved requirement | Recommended resolution | Affected | Decision |
+|---|---|---|---|---|---|
+| 1 | Four OTP boxes | Six-digit OTP | App moves to six boxes before launch. Until then production sign-in does not work with these apps | Auth, both apps | |
+| 2 | Resend button after 20 s | 60 s cooldown | App timer to 60 s | Auth, both apps | |
+| 3 | 30-minute visits offered; extend by 15 or 45 | 60 to 480 minutes in 30-minute steps | Decide whether 30-minute visits are a product you want. If not: deactivate rows in `booking_options` and update app copy | Booking, pricing, customer app | |
+| 4 | Free cancel until 2 h before, then ₹49; full charge after arrival | Free until 30 min before; 50% after arrival; amounts before and after acceptance not fixed | Fix the two amounts, change the app text, then set `rules.cancellation-policy=APPROVED` | Cancellation, refunds, reschedule cut-off, customer app | |
+| 5 | Worker rate card by level | Worker gets 90% of pre-tax value | Choose one before launch; the rate card can pay more than a visit earns | Earnings, ledger, worker app | |
+| 6 | Wallet and UPI | UPI-only prepaid | Keep UPI; decide what happens to wallet balances before removing the wallet (money owed to customers; legal advice) | Payments, wallet, customer app | |
+| 7 | Fee and tax added on the bill | Prices include tax and fee | Needs new price list and tax advice | Pricing, receipts, customer app | |
+| 8 | App prices (₹129 for an hour slot) | ₹99 per hour starting price | Confirm the price list; nothing was changed | Catalogue, pricing | |
+| 9 | Worker may finish without the completion code | Completion OTP | App always sends the code, then make it mandatory | Jobs, worker app | |
+| 10 | Police certificate needed by every worker | Optional for general services, mandatory for baby and elder care | Make it optional in the app first, then in the backend | Onboarding, worker app | |
+| 11 | Customer extends a visit and it applies at once | Extension needs worker approval and availability | Add accept/decline screen in the worker app first | Booking, payments, both apps | |
+| 12 | Offers screen says FIRST20 applies automatically | Coupons "where supported" | Either configure a real coupon and add a code field, or change the offer text. Nothing is discounted today | Coupons, customer app | |
+| 13 | Address form sends no coordinates | Zone-based availability | App sends coordinates (map pin). Until then areas cannot be checked for app addresses | Zones, matching, customer app | |
+| 14 | Worker app offers Kannada, Tamil, Telugu too | English, Hindi, Marathi | Keep the choice; those three receive English messages | Notifications | |
+
+## Values chosen to build the feature (please confirm or change)
+
+| Item | Value used | Setting |
+|---|---|---|
+| Customer no-show: wait and charge | 15 min, 50% (both approved). Note: a customer who cancels at the door pays 100% under the app text, but 50% if they simply do not answer | `visit.customer-no-show-percent` |
+| Worker counted as no-show | 15 min after the promised time | `visit.worker-no-show-after` |
+| Tip limits and window | ₹10 to ₹2,000, within 7 days, one per visit | `visit.tip-*` |
+| Reschedule | once, same cut-off as free cancellation, only to a slot with the same price | |
+| Overdue alert | 30 min past the visit's end | `visit.overdue-after` |
+| References for baby and elder care | 2 verified | `visit.min-references` |
+| Discount and worker pay | under the 90% model, pay is on the discounted price | |
+| Coupon after a paid booking is cancelled | stays used | |
+| Service area circles | Mumbai 22 km, Navi Mumbai 15 km, Thane 10 km around approximate centres | admin zones API |
+
+## Still undecided and not built
+
+Travel charge reference distance; multi-service pricing; who receives cancellation and no-show fees;
+charges to workers; referral rewards; GST invoice details (legal name, GSTIN, tax treatment).

@@ -153,6 +153,13 @@ public class PaymentService {
 			db.update("UPDATE bookings SET status = 'CONFIRMED', paid_with = ?, updated_at = now() WHERE id = ?",
 					p.str("method_label"), booking.uuid("id"));
 			bookingLog.status(booking.uuid("id"), "CONFIRMED", userId);
+		} else if (!stale && "TIP".equals(p.str("purpose")) && db.count("SELECT count(*) FROM payments "
+				+ "WHERE booking_id = ? AND purpose = 'TIP' AND status = 'SUCCEEDED'", booking.uuid("id")) == 0) {
+			setStatus(paymentId, "SUCCEEDED");
+			db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, booking_id, occurred_on) "
+					+ "VALUES (?, 'TIP', ?, ?, (now() AT TIME ZONE 'Asia/Kolkata')::date)", booking.uuid("expert_id"),
+					amount, booking.uuid("id"));
+			ledger.tipped(paymentId, userId, booking.uuid("expert_id"), booking.uuid("id"), amount);
 		} else if (!stale && "EXTENSION".equals(p.str("purpose")) && "IN_PROGRESS".equals(booking.str("status"))) {
 			setStatus(paymentId, "SUCCEEDED");
 			db.update("UPDATE bookings SET extra_minutes = extra_minutes + ?, extra_paise = extra_paise + ?, "

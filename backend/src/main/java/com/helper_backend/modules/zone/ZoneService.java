@@ -14,8 +14,8 @@ import com.helper_backend.common.persistence.Db;
 import com.helper_backend.config.Geo;
 
 /**
- * Operational areas as circles entered by operations. Until at least one active zone exists, and for
- * addresses without coordinates, nothing is restricted.
+ * Operational areas as circles. Mumbai, Navi Mumbai and Thane are seeded with provisional circles that
+ * operations can refine. Addresses without coordinates cannot be checked and are accepted.
  */
 @Service
 @Transactional

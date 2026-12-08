@@ -41,6 +41,9 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
 			Map.entry("zones", Set.of("OPERATIONS")),
 			Map.entry("payouts", Set.of("FINANCE")),
 			Map.entry("ledger", Set.of("FINANCE")),
+			Map.entry("coupons", Set.of("FINANCE", "OPERATIONS")),
+			Map.entry("incidents", Set.of("SUPPORT", "OPERATIONS")),
+			Map.entry("kyc-reverification", Set.of("VERIFICATION")),
 			Map.entry("support", Set.of("SUPPORT")),
 			Map.entry("complaints", Set.of("SUPPORT")),
 			Map.entry("safety-events", Set.of("SUPPORT", "OPERATIONS")));
@@ -62,6 +65,11 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
 		// Money actions that sit under another area belong to finance only.
 		if (parts.length == 3 && parts[0].equals("experts") && (parts[2].equals("payouts") || parts[2].equals("earnings"))) {
 			return "FINANCE".equals(role);
+		}
+		// Onboarding decisions belong to the verification team.
+		if (parts.length >= 3 && parts[0].equals("experts")
+				&& (parts[2].equals("onboarding") || parts[2].equals("references"))) {
+			return "VERIFICATION".equals(role);
 		}
 		return AREAS.getOrDefault(parts[0], Set.of()).contains(role);
 	}

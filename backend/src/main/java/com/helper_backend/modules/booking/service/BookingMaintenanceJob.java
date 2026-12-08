@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.config.RulesProperties;
+import com.helper_backend.modules.visit.VisitService;
 
 import java.time.Clock;
 
@@ -28,10 +29,12 @@ public class BookingMaintenanceJob {
 	private final Clock clock;
 
 	private final RulesProperties business;
+	private final VisitService visits;
 
 	public BookingMaintenanceJob(Db db, BookingService bookings, TransactionTemplate tx, PlatformProperties props,
-			Clock clock, RulesProperties business) {
+			Clock clock, RulesProperties business, VisitService visits) {
 		this.business = business;
+		this.visits = visits;
 		this.db = db;
 		this.bookings = bookings;
 		this.tx = tx;
@@ -50,6 +53,7 @@ public class BookingMaintenanceJob {
 		// An instant visit nobody takes within the allocation window is refunded in full.
 		sweep("SELECT id FROM bookings WHERE status = 'CONFIRMED' AND kind = 'INSTANT' AND updated_at < ? LIMIT 100",
 				now.minus(business.allocationTimeout()), "CONFIRMED");
+		visits.sweep();
 		db.update("DELETE FROM location_history WHERE recorded_at < ?", now.minus(business.locationRetention()));
 		db.update("DELETE FROM chat_messages c WHERE c.created_at < ? AND NOT EXISTS "
 				+ "(SELECT 1 FROM complaints x WHERE x.booking_id = c.booking_id)", now.minus(business.chatRetention()));

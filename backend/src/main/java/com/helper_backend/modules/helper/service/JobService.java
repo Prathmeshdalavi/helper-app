@@ -23,6 +23,9 @@ import com.helper_backend.common.util.Money;
 import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.config.RulesProperties;
 import com.helper_backend.modules.ledger.LedgerService;
+import com.helper_backend.modules.onboarding.OnboardingService;
+import com.helper_backend.config.Geo;
+import com.helper_backend.config.VisitProperties;
 import com.helper_backend.modules.auth.service.RateLimiter;
 import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.booking.service.ScheduleRules;
@@ -57,10 +60,14 @@ public class JobService {
 
 	private final RulesProperties business;
 	private final LedgerService ledger;
+	private final OnboardingService onboarding;
+	private final VisitProperties visit;
 
 	public JobService(Db db, ExpertService experts, FileStore files, BookingLog bookingLog, ScheduleRules schedule,
 			RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock, RulesProperties business,
-			LedgerService ledger) {
+			LedgerService ledger, OnboardingService onboarding, VisitProperties visit) {
+		this.onboarding = onboarding;
+		this.visit = visit;
 		this.business = business;
 		this.ledger = ledger;
 		this.db = db;
@@ -89,6 +96,7 @@ public class JobService {
 		var due = db.find("""
 				SELECT b.* FROM bookings b
 				 WHERE b.status = 'CONFIRMED' AND b.start_at <= ? AND b.customer_id <> ?
+				   AND (?::boolean OR b.service_title NOT IN ('Baby care', 'Elder care'))
 				   AND (b.preferred_expert_id IS NULL OR b.preferred_expert_id = ? OR b.updated_at <= ?)
 				   AND NOT EXISTS (SELECT 1 FROM job_offers o WHERE o.booking_id = b.id AND o.expert_id = ?)
 				   AND NOT EXISTS (SELECT 1 FROM user_blocks x
@@ -108,7 +116,7 @@ public class JobService {
 				                          <= s.radius_km))
 				 ORDER BY (b.preferred_expert_id = ?) DESC NULLS LAST, b.start_at
 				 LIMIT 1 FOR SHARE OF b SKIP LOCKED
-				""", now.plus(rules.dispatchLead()), expert, expert, now.minus(PREFERRED_HEAD_START), expert, expert,
+				""", now.plus(rules.dispatchLead()), expert, onboarding.clearedForHighRisk(expert), expert, now.minus(PREFERRED_HEAD_START), expert, expert,
 				expert, expert, now.minus(LOCATION_FRESH), now.minus(INITIAL_RADIUS_FOR), expert, expert, expert);
 		if (due.isEmpty()) {
 			return null;
@@ -168,10 +176,24 @@ public class JobService {
 	}
 
 	public Map<String, Object> arrive(UUID expert, UUID id) {
-		lockJob(expert, id, "ASSIGNED");
+		requireAtTheDoor(expert, lockJob(expert, id, "ASSIGNED"));
 		db.update("UPDATE bookings SET status = 'ARRIVED', arrived_at = now(), updated_at = now() WHERE id = ?", id);
 		bookingLog.status(id, "ARRIVED", expert);
 		return job(expert, id);
+	}
+
+	/** Checked only when a fresh position is known: the worker app does not send location yet. */
+	private void requireAtTheDoor(UUID expert, Db.Row booking) {
+		if (booking.dbl("latitude") == null) {
+			return;
+		}
+		db.find("SELECT latitude, longitude FROM experts WHERE user_id = ? AND location_at > ?", expert,
+				clock.instant().minus(LOCATION_FRESH)).ifPresent(e -> {
+			if (Geo.distanceKm(e.dbl("latitude"), e.dbl("longitude"), booking.dbl("latitude"),
+					booking.dbl("longitude")) * 1000 > visit.arrivalRadiusMeters()) {
+				throw new ApiException(ErrorCode.INVALID_STATE, "You are not at the address yet");
+			}
+		});
 	}
 
 	public Map<String, Object> photo(UUID expert, UUID id, boolean before, MultipartFile file) {

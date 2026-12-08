@@ -1,6 +1,6 @@
 # Database ERD
 
-Generated from the schema after Flyway V1 to V11 (64 tables). Regenerate after a new migration.
+Generated from the schema after Flyway V1 to V12 (72 tables). Regenerate after a new migration.
 
 ## Relationships
 
@@ -79,6 +79,21 @@ erDiagram
     bookings ||--o{ location_history : "booking_id"
     users ||--o{ chat_messages : "sender_id"
     bookings ||--o{ chat_messages : "booking_id"
+    users ||--o{ coupon_redemptions : "user_id"
+    bookings ||--o{ coupon_redemptions : "booking_id"
+    coupons ||--o{ coupon_redemptions : "coupon_code"
+    bookings ||--o{ receipts : "booking_id"
+    users ||--o{ booking_incidents : "reported_by"
+    users ||--o{ booking_incidents : "resolved_by"
+    experts ||--o{ booking_incidents : "expert_id"
+    bookings ||--o{ booking_incidents : "booking_id"
+    users ||--o{ trip_shares : "created_by"
+    bookings ||--o{ trip_shares : "booking_id"
+    users ||--o{ expert_onboarding : "approved_by"
+    experts ||--o{ expert_onboarding : "expert_id"
+    users ||--o{ expert_references : "verified_by"
+    experts ||--o{ expert_references : "expert_id"
+    users ||--o{ notification_preferences : "user_id"
 ```
 
 ## Tables
@@ -92,20 +107,25 @@ erDiagram
 | `attendance` | **expert_id** uuid, **day** date, present bool, updated_at timestamptz |
 | `audit_log` | **id** int8, actor_id uuid, action varchar, entity_type varchar, entity_id varchar, detail varchar, created_at timestamptz |
 | `auth_rate_limits` | **rl_key** varchar, **window_start** timestamptz, hits int4 |
+| `booking_incidents` | **id** uuid, booking_id uuid, expert_id uuid, kind varchar, reported_by uuid, note varchar, resolved_by uuid, resolved_at timestamptz, created_at timestamptz |
 | `booking_options` | **kind** varchar, **minutes** int4, price_paise int4, original_price_paise int4, active bool |
 | `booking_ratings` | **booking_id** uuid, stars int2, extra_star bool, created_at timestamptz |
 | `booking_status_history` | **id** int8, booking_id uuid, status varchar, actor_id uuid, created_at timestamptz |
-| `bookings` | **id** uuid, code varchar, customer_id uuid, service_title varchar, kind varchar, status varchar, start_at timestamptz, minutes int4, service_paise int4, original_paise int4, platform_fee_paise int4, tax_paise int4, total_paise int4, address_label varchar, address_line1 varchar, address_line2 varchar, latitude float8, longitude float8, preferred_expert_id uuid, expert_id uuid, eta_minutes int4, check_in_code varchar, check_out_code varchar, paid_with varchar, extra_minutes int4, extra_paise int4, expert_pay_paise int4, done_tasks _text, before_photo_id uuid, after_photo_id uuid, assigned_at timestamptz, arrived_at timestamptz, started_at timestamptz, completed_at timestamptz, cancelled_at timestamptz, cancel_fee_paise int4, refund_paise int4, created_at timestamptz, updated_at timestamptz |
+| `bookings` | **id** uuid, code varchar, customer_id uuid, service_title varchar, kind varchar, status varchar, start_at timestamptz, minutes int4, service_paise int4, original_paise int4, platform_fee_paise int4, tax_paise int4, total_paise int4, address_label varchar, address_line1 varchar, address_line2 varchar, latitude float8, longitude float8, preferred_expert_id uuid, expert_id uuid, eta_minutes int4, check_in_code varchar, check_out_code varchar, paid_with varchar, extra_minutes int4, extra_paise int4, expert_pay_paise int4, done_tasks _text, before_photo_id uuid, after_photo_id uuid, assigned_at timestamptz, arrived_at timestamptz, started_at timestamptz, completed_at timestamptz, cancelled_at timestamptz, cancel_fee_paise int4, refund_paise int4, created_at timestamptz, updated_at timestamptz, reschedule_count int2, discount_paise int4 |
 | `chat_messages` | **id** int8, booking_id uuid, sender_id uuid, body varchar, created_at timestamptz |
 | `coin_entries` | **id** uuid, expert_id uuid, source varchar, coins int4, earned_on date, booking_id uuid, created_at timestamptz |
 | `complaints` | **id** uuid, booking_id uuid, user_id uuid, category varchar, description varchar, status varchar, resolution varchar, resolved_by uuid, resolved_at timestamptz, created_at timestamptz |
 | `consents` | **user_id** uuid, **document** varchar, **version** varchar, accepted_at timestamptz |
+| `coupon_redemptions` | **booking_id** uuid, coupon_code varchar, user_id uuid, discount_paise int4, created_at timestamptz |
+| `coupons` | **code** varchar, percent int2, flat_paise int4, max_discount_paise int4, min_service_paise int4, first_booking_only bool, per_user_limit int4, total_limit int4, starts_at timestamptz, ends_at timestamptz, active bool |
 | `course_progress` | **expert_id** uuid, **course_id** varchar, lessons_done int4 |
 | `courses` | **id** varchar, title varchar, minutes int4, lessons _text, display_order int4 |
 | `customer_ratings` | **booking_id** uuid, stars int2, created_at timestamptz |
 | `device_tokens` | **token** varchar, user_id uuid, platform varchar, updated_at timestamptz |
 | `earning_entries` | **id** uuid, expert_id uuid, type varchar, amount_paise int4, booking_id uuid, occurred_on date, payout_id uuid, created_at timestamptz |
 | `emergency_contacts` | **id** uuid, user_id uuid, name varchar, phone_e164 varchar, relation varchar, created_at timestamptz |
+| `expert_onboarding` | **expert_id** uuid, date_of_birth date, address_proof_verified_at timestamptz, liveness_verified_at timestamptz, skill_assessed_at timestamptz, training_passed_at timestamptz, approved_at timestamptz, approved_by uuid, updated_at timestamptz |
+| `expert_references` | **id** uuid, expert_id uuid, name varchar, phone_e164 varchar, relation varchar, verified_at timestamptz, verified_by uuid, created_at timestamptz |
 | `expert_referrals` | **id** uuid, expert_id uuid, name varchar, phone_e164 varchar, status varchar, created_at timestamptz |
 | `expert_skills` | **expert_id** uuid, **skill** varchar |
 | `expert_zones` | **expert_id** uuid, **zone_id** uuid |
@@ -124,6 +144,7 @@ erDiagram
 | `location_history` | **id** int8, expert_id uuid, booking_id uuid, latitude float8, longitude float8, recorded_at timestamptz |
 | `nominees` | **expert_id** uuid, name varchar, relation varchar, updated_at timestamptz |
 | `notification_outbox` | **id** uuid, notification_id uuid, channel varchar, status varchar, attempts int4, next_attempt_at timestamptz, last_error varchar, sent_at timestamptz |
+| `notification_preferences` | **user_id** uuid, language varchar, marketing bool, updated_at timestamptz |
 | `notifications` | **id** uuid, user_id uuid, type varchar, title varchar, body varchar, booking_id uuid, dedupe_key varchar, read_at timestamptz, created_at timestamptz |
 | `offers` | **code** varchar, title varchar, detail varchar, display_order int4, active bool |
 | `otp_challenges` | **id** uuid, phone_e164 varchar, code_hash varchar, expires_at timestamptz, attempts int4, max_attempts int4, status varchar, created_at timestamptz, updated_at timestamptz, locked_at timestamptz |
@@ -133,6 +154,7 @@ erDiagram
 | `payments` | **id** uuid, user_id uuid, purpose varchar, booking_id uuid, extend_minutes int4, amount_paise int4, method varchar, method_label varchar, status varchar, provider varchar, provider_ref varchar, created_at timestamptz, updated_at timestamptz |
 | `payout_accounts` | **expert_id** uuid, kind varchar, masked varchar, secret text, updated_at timestamptz, verification_status varchar, hold_until timestamptz |
 | `payouts` | **id** uuid, expert_id uuid, amount_paise int4, kind varchar, status varchar, paid_on date, created_at timestamptz, updated_at timestamptz, created_by uuid, approved_by uuid, approved_at timestamptz |
+| `receipts` | **booking_id** uuid, number varchar, snapshot text, issued_at timestamptz |
 | `refresh_tokens` | **id** uuid, user_id uuid, family_id uuid, token_hash varchar, expires_at timestamptz, revoked_at timestamptz, replaced_by_id uuid, created_at timestamptz, updated_at timestamptz, audience varchar |
 | `refunds` | **id** uuid, user_id uuid, booking_id uuid, payment_id uuid, amount_paise int4, destination varchar, status varchar, created_at timestamptz, updated_at timestamptz |
 | `safety_events` | **id** uuid, expert_id uuid, kind varchar, reason varchar, booking_id uuid, latitude float8, longitude float8, resolved_at timestamptz, created_at timestamptz |
@@ -144,6 +166,7 @@ erDiagram
 | `stories` | **scene** varchar, title varchar, body varchar, display_order int4 |
 | `support_messages` | **id** uuid, user_id uuid, sender varchar, body varchar, created_at timestamptz |
 | `task_groups` | **id** uuid, title varchar, included _text, not_included _text, display_order int4 |
+| `trip_shares` | **token_hash** varchar, booking_id uuid, created_by uuid, expires_at timestamptz, revoked_at timestamptz, created_at timestamptz |
 | `user_blocks` | **blocker_id** uuid, **blocked_id** uuid, reason varchar, created_at timestamptz |
 | `users` | **id** uuid, phone_e164 varchar, full_name varchar, email varchar, role varchar, status varchar, terms_accepted_at timestamptz, created_at timestamptz, updated_at timestamptz, gender varchar |
 | `wallet_entries` | **id** uuid, user_id uuid, title varchar, detail varchar, amount_paise int8, booking_id uuid, created_at timestamptz |

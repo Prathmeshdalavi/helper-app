@@ -20,6 +20,8 @@ import com.helper_backend.common.util.PhoneNumbers;
 import com.helper_backend.modules.auth.service.RateLimiter;
 import com.helper_backend.modules.helper.domain.ExpertLevel;
 import com.helper_backend.modules.helper.dto.ExpertRequests;
+import com.helper_backend.modules.onboarding.OnboardingService;
+import com.helper_backend.config.VisitProperties;
 import com.helper_backend.modules.booking.service.ScheduleRules;
 
 /** Expert profile, onboarding, KYC documents and online state. */
@@ -39,9 +41,13 @@ public class ExpertService {
 	private final ScheduleRules schedule;
 	private final Audit audit;
 	private final java.time.Clock clock;
+	private final OnboardingService onboarding;
+	private final VisitProperties visit;
 
 	public ExpertService(Db db, FileStore files, RateLimiter limiter, ScheduleRules schedule, Audit audit,
-			java.time.Clock clock) {
+			java.time.Clock clock, OnboardingService onboarding, VisitProperties visit) {
+		this.onboarding = onboarding;
+		this.visit = visit;
 		this.db = db;
 		this.files = files;
 		this.limiter = limiter;
@@ -146,6 +152,7 @@ public class ExpertService {
 				throw new ApiException(ErrorCode.KYC_REQUIRED,
 						"Finish your profile and document verification to go online");
 			}
+			onboarding.requireMayWork(userId);
 			if (db.count("SELECT count(*) FROM leaves WHERE expert_id = ? AND status = 'APPROVED' "
 					+ "AND ? BETWEEN from_date AND to_date", userId, schedule.today()) > 0) {
 				throw new ApiException(ErrorCode.INVALID_STATE, "You are on leave today");
@@ -164,6 +171,10 @@ public class ExpertService {
 
 	public void location(UUID userId, ExpertRequests.Location req) {
 		require(userId, true);
+		// A rough fix would place the expert wrongly, so it is ignored.
+		if (req.accuracyMeters() != null && req.accuracyMeters() > visit.gpsAccuracyMeters()) {
+			return;
+		}
 		db.update("UPDATE experts SET latitude = ?, longitude = ?, location_at = now() WHERE user_id = ?",
 				req.latitude(), req.longitude(), userId);
 		db.update("INSERT INTO location_history (expert_id, booking_id, latitude, longitude) VALUES (?, "

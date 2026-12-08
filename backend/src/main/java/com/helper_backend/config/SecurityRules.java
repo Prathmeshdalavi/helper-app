@@ -29,6 +29,8 @@ final class SecurityRules {
 			// Authenticated by an HMAC signature instead of a user token.
 			.requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
 			.requestMatchers(HttpMethod.GET, "/api/v1/system/ping").permitAll()
+			// A trusted person opens a shared visit with the secret token in the body.
+			.requestMatchers(HttpMethod.POST, "/api/v1/shared/visit").permitAll()
 			.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
 			// Served only when springdoc is enabled (never in the prod profile).
 			.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**",
