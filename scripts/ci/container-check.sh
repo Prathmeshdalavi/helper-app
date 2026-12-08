@@ -34,6 +34,12 @@ if timeout 120 docker run --rm --network host --env-file "$work/bad.env" "$image
 fi
 grep -q "Unsafe configuration" "$work/bad.log" || { tail -40 "$work/bad.log"; fail "It stopped, but not because of the startup guard"; }
 
+# The slim runtime image must be able to shape Devanagari for PDF reports.
+docker run --rm --entrypoint java "$image" -Djava.awt.headless=true -cp /app/app.jar \
+  -Dloader.main=com.helper_backend.modules.admin.service.PdfPages org.springframework.boot.loader.launch.PropertiesLauncher \
+  > "$work/pdf.log" 2>&1 || { tail -30 "$work/pdf.log"; fail "Devanagari PDF export does not work in the image"; }
+echo "::notice title=PDF check::$(tail -1 "$work/pdf.log")"
+
 # 2. Start, then wait for readiness (which includes the database).
 ready() {
   for _ in $(seq 1 60); do

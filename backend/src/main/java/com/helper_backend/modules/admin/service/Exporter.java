@@ -12,8 +12,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Tables as CSV, Excel (a minimal .xlsx) or PDF, without extra libraries. The PDF uses a built-in
- * font, so characters outside Latin script print as "?"; CSV and Excel keep them.
+ * Tables as CSV, Excel (a minimal .xlsx) or PDF, without extra libraries. The PDF shows Latin and
+ * Devanagari text (see PdfPages); other scripts print as "?" there, while CSV and Excel keep them.
  */
 public final class Exporter {
 
@@ -108,7 +108,7 @@ public final class Exporter {
 			StringBuilder line = new StringBuilder();
 			for (String column : columns) {
 				String cell = column + ": " + text(row.get(column)).replaceAll("\\s+", " ");
-				cell = cell.length() > 130 ? cell.substring(0, 127) + "..." : cell;
+				cell = cell.length() > 130 ? shortened(cell) : cell;
 				if (line.length() > 0 && line.length() + cell.length() + 3 > 135) {
 					lines.add(line.toString());
 					line.setLength(0);
@@ -117,43 +117,18 @@ public final class Exporter {
 			}
 			lines.add(line.toString());
 		}
-		return pages(lines);
+		return PdfPages.write(lines);
 	}
 
-	private static byte[] pages(List<String> lines) {
-		int perPage = 50;
-		int count = Math.max(1, (lines.size() + perPage - 1) / perPage);
-		StringBuilder kids = new StringBuilder();
-		for (int p = 0; p < count; p++) {
-			kids.append(4 + p * 2).append(" 0 R ");
+	/** Cuts before a whole letter, never between a consonant and its vowel sign. */
+	private static String shortened(String cell) {
+		int end = 127;
+		while (end > 100 && (Character.getType(cell.charAt(end)) == Character.NON_SPACING_MARK
+				|| Character.getType(cell.charAt(end)) == Character.COMBINING_SPACING_MARK
+				|| Character.isLowSurrogate(cell.charAt(end)))) {
+			end--;
 		}
-		List<String> objects = new ArrayList<>();
-		objects.add("<< /Type /Catalog /Pages 2 0 R >>");
-		objects.add("<< /Type /Pages /Kids [" + kids + "] /Count " + count + " >>");
-		objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>");
-		for (int p = 0; p < count; p++) {
-			StringBuilder body = new StringBuilder("BT /F1 9 Tf 11 TL 30 565 Td\n");
-			for (String line : lines.subList(p * perPage, Math.min(lines.size(), (p + 1) * perPage))) {
-				body.append('(').append(line.replaceAll("[^\\x20-\\x7E]", "?").replace("\\", "\\\\")
-						.replace("(", "\\(").replace(")", "\\)")).append(") Tj T*\n");
-			}
-			body.append("ET");
-			objects.add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R >> >> "
-					+ "/Contents " + (5 + p * 2) + " 0 R >>");
-			objects.add("<< /Length " + body.length() + " >>\nstream\n" + body + "\nendstream");
-		}
-		StringBuilder out = new StringBuilder("%PDF-1.4\n");
-		List<Integer> offsets = new ArrayList<>();
-		for (int i = 0; i < objects.size(); i++) {
-			offsets.add(out.length());
-			out.append(i + 1).append(" 0 obj\n").append(objects.get(i)).append("\nendobj\n");
-		}
-		int xref = out.length();
-		out.append("xref\n0 ").append(objects.size() + 1).append("\n0000000000 65535 f \n");
-		offsets.forEach(o -> out.append(String.format("%010d 00000 n \n", o)));
-		out.append("trailer\n<< /Size ").append(objects.size() + 1).append(" /Root 1 0 R >>\nstartxref\n").append(xref)
-				.append("\n%%EOF");
-		return out.toString().getBytes(StandardCharsets.US_ASCII);
+		return cell.substring(0, end) + "...";
 	}
 
 	private static String text(Object value) {

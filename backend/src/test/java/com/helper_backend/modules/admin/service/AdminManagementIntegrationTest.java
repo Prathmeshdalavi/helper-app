@@ -292,7 +292,7 @@ class AdminManagementIntegrationTest extends IntegrationTestSupport {
 		var xlsx = download("/admin/records/bookings?format=xlsx", boss);
 		assertThat(new ZipInputStream(new ByteArrayInputStream(xlsx.getContentAsByteArray())).getNextEntry().getName())
 				.isEqualTo("[Content_Types].xml");
-		assertThat(download("/admin/reports/reconciliation?format=pdf", boss).getContentAsString()).startsWith("%PDF-1.4")
+		assertThat(download("/admin/reports/reconciliation?format=pdf", boss).getContentAsString()).startsWith("%PDF-1.5")
 				.endsWith("%%EOF");
 		assertThat(jdbc.queryForObject("select count(*) from audit_log where actor_id = ? and action = 'EXPORTED'",
 				Long.class, boss.id())).isEqualTo(3);
