@@ -69,6 +69,13 @@ jobs:
       - name: Check dependencies for known vulnerabilities
         run: ./mvnw -B -q dependency:list -DoutputFile=target/deps.txt && node ../scripts/dependency-scan.mjs
       - name: Build the production image
-        run: docker build --build-arg JAVA_VERSION=${{ matrix.java }} -t hercare-backend:ci .
+        # A failure is repeated as an annotation, so its cause can be read without the full log.
+        run: |
+          set -o pipefail
+          docker build --progress=plain --build-arg JAVA_VERSION=${{ matrix.java }} -t hercare-backend:ci . 2>&1 | tee "$RUNNER_TEMP/image.log" || {
+            why=$(grep -E "ERROR|rror:|toomanyrequests|Could not|timed? ?out" "$RUNNER_TEMP/image.log" | tail -n 12 | cut -c1-300 | sed "s/%/%25/g" | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Image build failed::${why}"
+            exit 1
+          }
       - name: Run the container and check database, migrations and health
         run: bash ../scripts/ci/container-check.sh hercare-backend:ci
