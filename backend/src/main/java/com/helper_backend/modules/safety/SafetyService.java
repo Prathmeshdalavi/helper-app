@@ -149,7 +149,7 @@ public class SafetyService {
 			}
 			int limit = configuration.current().get(settings.refundApprovalLimitPaise);
 			if (limit > 0 && refundRupees * 100L > limit && db.count("SELECT count(*) FROM admin_accounts "
-					+ "WHERE user_id = ? AND role NOT IN ('SUPER_ADMIN', 'FINANCE')", admin) > 0) {
+					+ "WHERE user_id = ? AND admin_role NOT IN ('SUPER_ADMIN', 'FINANCE')", admin) > 0) {
 				throw new ApiException(ErrorCode.FORBIDDEN,
 						"Refunds above " + limit / 100 + " rupees need a super administrator");
 			}
