@@ -83,10 +83,29 @@ $env:PGPASSWORD="<password>"; .\scripts\db-backup.ps1 -HostName <host> -User <us
 Restore always goes into a new database; switch by changing `DB_URL`. Schedule daily dumps plus continuous
 WAL archiving (or a managed database with point-in-time recovery), and keep copies off the server.
 
+## Database connections (several instances, Cloud SQL)
+
+One instance opens at most `DB_POOL_SIZE` (default 10) plus `DB_RATE_LIMIT_POOL_SIZE` (default 3)
+connections. Size the database so that:
+
+```
+highest number of instances x (DB_POOL_SIZE + DB_RATE_LIMIT_POOL_SIZE) + spare  <=  max_connections
+```
+
+- Count both versions during a rolling release: briefly there can be twice as many instances.
+- Keep spare for the database's own superuser slots, backups, monitoring and an operator.
+- Where instances scale automatically, set a maximum number of instances that satisfies the formula.
+  Read `max_connections` from the chosen database; it differs between sizes.
+- Driver settings such as a socket factory or TLS may be given in `DB_URL` or as
+  `spring.datasource.hikari.data-source-properties.*`; both pools receive them (`RateLimiterPoolTest`).
+
+Measured locally: three instances on one PostgreSQL, 16,339 booking requests from 150 parallel callers,
+peaked at exactly 39 connections (3 x 13) with no server error and no "connection not available".
+Cloud SQL itself has not been tried.
+
 ## Release and rollback
 
-V16 adds checks, protective triggers, indexes and one function, and changes no stored value. Each server also
-opens up to 3 connections for rate limiting, besides `DB_POOL_SIZE`.
+V16 adds checks, protective triggers, indexes and one function, and changes no stored value.
 
 1. Take a backup. 2. Deploy the new image; Flyway migrates on start. 3. Wait for readiness. 4. Smoke test
 sign-in, catalog and a booking.

@@ -97,7 +97,7 @@ again (restart) so that the indexes are created.
 
 - Booking, pricing and offering work follow the same circle or outline.
 - Verified locally: the Java path only (no PostGIS on the development machine).
-- **Not verified:** the PostGIS query and indexes. The CI job with PostGIS runs them after a push.
+- The PostGIS query and indexes run in the CI job with PostGIS, not locally.
 - Existing zone circles are `PROVISIONAL`, not approved boundaries.
 - Addresses without coordinates are still accepted (`zones.require-coordinates` is false).
 
@@ -118,120 +118,127 @@ again (restart) so that the indexes are created.
 
 149 settings: 73 FULL, 70 PARTIAL, 6 FUTURE.
 `bp` is basis points, `paise` is 1/100 of a rupee, and `-1` means "not decided". Besides the settings below
-there are 36 message templates (PARTIAL: delivery is simulated), `notifications.template.<type>.<language>`.
+there are 36 message templates (PARTIAL: delivery is simulated), `notifications.template.<type>.<language>`,
+all checked by `everyMessageTemplateIsTheTextThatIsSent`.
 
-| Setting | Shipped value | Scopes | Two people | Status | Note |
-|---|---|---|---|---|---|
-| `pricing.model` | OPTION_TABLE | global, city, zone, category, service | yes | PARTIAL | The apps list the prices of the option table |
-| `pricing.hourly-paise` | 0 | global, city, zone, category, service | yes | FULL |  |
-| `pricing.instant-option-prices` | (empty) | global, city, zone, category, service | yes | PARTIAL | Check that the customer app shows the prices the API returns |
-| `pricing.schedule-option-prices` | (empty) | global, city, zone, category, service | yes | PARTIAL | Check that the customer app shows the prices the API returns |
-| `pricing.extend-option-prices` | (empty) | global, city, zone, category, service | yes | PARTIAL | Check that the customer app shows the prices the API returns |
-| `pricing.platform-fee-paise` | 1000 | global, city, zone, category, service | yes | FULL |  |
-| `pricing.tax-mode` | EXCLUSIVE | global | yes | PARTIAL | The customer app adds tax and fee on top of the price |
-| `pricing.service-tax-bp` | 500 | global | yes | FULL |  |
-| `pricing.fee-tax-bp` | 1800 | global | yes | FULL |  |
-| `pricing.minimum-charge-paise` | 0 | global, city, zone, category, service | yes | FULL |  |
-| `pricing.peak-surcharge-paise` | 1000 | global, city, zone, category, service | yes | FULL |  |
-| `pricing.peak-windows` | 420-540,1080-1200 | global, city, zone | yes | FULL |  |
-| `pricing.weekend-surcharge-paise` | 0 | global, city, zone, category, service | yes | FULL |  |
-| `pricing.festival-dates` | (empty) | global, city, zone | yes | FULL |  |
-| `pricing.festival-surcharge-paise` | 0 | global, city, zone, category, service | yes | FULL |  |
-| `pricing.surge-bp` | 0 | global, city, zone, category, service | yes | FULL |  |
-| `pricing.travel-slabs` | (empty) | global, city, zone | yes | PARTIAL | The customer app bill has no travel line |
-| `pricing.travel-reference` | NONE | global, city, zone | yes | PARTIAL | Only the zone centre can be the reference point |
-| `pricing.travel-worker-share-bp` | -1 | global, city, zone | yes | FULL |  |
-| `pricing.gateway-expense-bp` | 0 | global | yes | PARTIAL | An estimate for previews and reports; no gateway is connected |
-| `offers.coupon-floor-paise` | 100 | global | yes | FULL |  |
-| `offers.discount-funding` | SHARED | global | yes | FULL |  |
-| `offers.first-booking-coupon` | (empty) | global | yes | PARTIAL | The bill would show a discount the customer did not type |
-| `pay.model` | LEVEL_RATE | global, city, zone, category, service | yes | PARTIAL | The worker app shows a rate card |
-| `pay.platform-commission-bp` | 1000 | global, city, zone, category, service, level, worker | yes | FULL |  |
-| `pay.platform-fixed-paise` | 0 | global, city, zone, category, service, level, worker | yes | FULL |  |
-| `pay.worker-hourly-paise` | 0 | global, city, zone, category, service, level, worker | yes | FULL |  |
-| `pay.level-weekday-hourly-paise` | per level (rate card) | global, city, zone, level, worker | yes | FULL |  |
-| `pay.level-weekend-hourly-paise` | per level (rate card) | global, city, zone, level, worker | yes | FULL |  |
-| `worker.level-coins-needed` | per level (rate card) | global, level | yes | FULL |  |
-| `booking.instant-enabled` | true | global, city, zone, category, service |  | FULL |  |
-| `booking.scheduled-enabled` | true | global, city, zone, category, service |  | FULL |  |
-| `booking.service-available` | true | global, city, zone, category, service |  | FULL |  |
-| `app.new-bookings-enabled` | true | global, city, zone | yes | FULL |  |
-| `booking.min-minutes` | 30 | global, city, zone, category, service | yes | FULL |  |
-| `booking.max-minutes` | 480 | global, city, zone, category, service | yes | FULL |  |
-| `booking.slot-interval-minutes` | 30 | global |  | PARTIAL | The schedule screen draws half-hour slots |
-| `booking.first-slot-minute` | 420 | global, city, zone |  | FULL |  |
-| `booking.last-slot-minute` | 1230 | global, city, zone |  | FULL |  |
-| `booking.bookable-days` | 7 | global |  | FULL |  |
-| `booking.same-day-lead-minutes` | 60 | global, city, zone |  | FULL |  |
-| `booking.enforce-operating-hours` | true | global, city, zone |  | FULL |  |
-| `booking.opens-at-hour` | 6 | global, city, zone |  | FULL |  |
-| `booking.closes-at-hour` | 22 | global, city, zone |  | FULL |  |
-| `booking.max-extra-minutes` | 240 | global, city, zone, category, service |  | FULL |  |
-| `booking.reschedule-limit` | 1 | global, city, zone, category, service | yes | FULL |  |
-| `booking.payment-window-minutes` | 30 | global |  | FULL |  |
-| `booking.unassigned-timeout-minutes` | 60 | global |  | FULL |  |
-| `allocation.initial-radius-km` | 3 | global |  | FULL |  |
-| `allocation.expanded-radius-km` | 5 | global |  | FULL |  |
-| `allocation.expand-after-seconds` | 60 | global |  | FULL |  |
-| `allocation.preferred-head-start-seconds` | 120 | global |  | FULL |  |
-| `allocation.offer-ttl-seconds` | 60 | global |  | FULL |  |
-| `allocation.timeout-seconds` | 300 | global |  | FULL |  |
-| `allocation.dispatch-lead-minutes` | 30 | global |  | FULL |  |
-| `allocation.default-eta-minutes` | 10 | global |  | FULL |  |
-| `allocation.location-fresh-seconds` | 60 | global |  | FULL |  |
-| `allocation.max-daily-minutes` | 0 | global |  | FULL |  |
-| `allocation.weights` | 40,25,15,10,10 | global |  | FULL |  |
-| `allocation.travel-buffer-minutes` | 0 | global |  | FUTURE | Stored and versioned; no feature reads it yet |
-| `allocation.arrival-target-minutes` | 30 | global |  | PARTIAL | Late arrivals are counted on the dashboard; nothing happens automatically |
-| `cancellation.policy` | APP | global, city, zone, category, service | yes | PARTIAL | The apps print the cancellation text |
-| `cancellation.fee-paise` | 4900 | global, city, zone, category, service | yes | PARTIAL | The apps print the fee |
-| `cancellation.free-before-minutes` | 120 | global, city, zone, category, service | yes | PARTIAL | The apps print the cut-off |
-| `cancellation.arrived-fee-bp` | 10000 | global, city, zone, category, service | yes | PARTIAL | The apps say the full charge applies after arrival |
-| `cancellation.approved-before-assignment-fee-paise` | -1 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.approved-after-acceptance-fee-paise` | -1 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.approved-free-before-minutes` | 30 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.approved-arrived-fee-bp` | 5000 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.customer-no-show-wait-minutes` | 15 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.customer-no-show-charge-bp` | 5000 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.worker-no-show-wait-minutes` | 15 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.complaint-window-hours` | 24 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.fee-worker-share-bp` | 0 | global, city, zone, category, service | yes | FULL |  |
-| `tips.min-paise` | 1000 | global | yes | FULL |  |
-| `tips.max-paise` | 200000 | global | yes | FULL |  |
-| `tips.window-days` | 7 | global |  | FULL |  |
-| `payments.wallet-top-up-enabled` | true | global | yes | PARTIAL | The customer app offers adding money |
-| `payments.top-up-bonus-threshold-paise` | 50000 | global | yes | PARTIAL | The wallet screen advertises the bonus |
-| `payments.top-up-bonus-percent` | 5 | global | yes | PARTIAL | The wallet screen advertises the bonus |
-| `payout.early-percent` | 60 | global | yes | FULL |  |
-| `payout.early-step-paise` | 5000 | global | yes | FULL |  |
-| `payout.tds-with-pan-bp` | 100 | global | yes | FULL |  |
-| `payout.tds-without-pan-bp` | 2000 | global | yes | FULL |  |
-| `payout.destination-hold-hours` | 24 | global | yes | FULL |  |
-| `payout.frequency` | WEEKLY | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `payout.minimum-paise` | 0 | global | yes | FULL |  |
-| `payout.refund-approval-limit-paise` | 0 | global | yes | FULL |  |
-| `payout.suspicious-review-threshold-paise` | 0 | global | yes | FULL |  |
-| `worker.police-required-for-all` | true | global | yes | PARTIAL | The worker app demands a police certificate from everyone |
-| `worker.min-references` | 2 | global | yes | FULL |  |
-| `worker.document-valid-days` | 365 | global | yes | FULL |  |
-| `worker.strict-onboarding` | false | global | yes | PARTIAL | The worker app has no screens for the extra checks |
-| `worker.high-risk-services` | Baby care,Elder care | global | yes | FULL |  |
-| `worker.referral-reward-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `worker.incentive-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `offers.customer-referral-reward-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `visit.completion-code-required` | false | global | yes | PARTIAL | The worker app never sends a completion code |
-| `safety.overdue-after-minutes` | 30 | global | yes | PARTIAL | Alerts are recorded; message delivery is simulated |
-| `safety.check-in-interval-minutes` | 60 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `safety.emergency-contact` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
-| `safety.rating-review-threshold-tenths` | 35 | global |  | PARTIAL | Experts below it are counted on the dashboard; nothing happens automatically |
-| `safety.escalation-hours` | 24 | global |  | PARTIAL | Older open cases are counted on the dashboard; nothing happens automatically |
-| `notifications.reminder-before-minutes` | 30 | global |  | FULL |  |
-| `notifications.document-expiry-reminder-days` | 30 | global |  | PARTIAL | Documents expiring in this time are counted on the dashboard; no reminder is sent; nothing happens automatically |
-| `zones.require-coordinates` | false | global | yes | PARTIAL | The address form sends no coordinates, so every app booking would be refused |
-| `app.registration-enabled` | true | global | yes | FULL |  |
-| `app.min-customer-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
-| `app.min-worker-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
-| `app.update-mandatory` | false | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
-| `app.terms-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
-| `app.privacy-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
-| `app.feature-flags` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
+**Proved by** names the test that changes the setting and sees the behaviour change: `A` is
+`ConfigurationAuditIntegrationTest`, `B` is `SettingBehaviourIntegrationTest`. The `pricing.*` rows are
+checked on the quote the booking is made from. `FULL` means the backend acts on the value; it does not mean
+an app screen or a real provider exists. What each `FUTURE` setting waits for is in
+[open decisions](open-decisions.md).
+
+| Setting | Shipped value | Scopes | Two people | Status | Note | Proved by |
+|---|---|---|---|---|---|---|
+| `pricing.model` | OPTION_TABLE | global, city, zone, category, service | yes | PARTIAL | The apps list the prices of the option table | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.hourly-paise` | 0 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.instant-option-prices` | (empty) | global, city, zone, category, service | yes | PARTIAL | Check that the customer app shows the prices the API returns | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.schedule-option-prices` | (empty) | global, city, zone, category, service | yes | PARTIAL | Check that the customer app shows the prices the API returns | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.extend-option-prices` | (empty) | global, city, zone, category, service | yes | PARTIAL | Check that the customer app shows the prices the API returns | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.platform-fee-paise` | 1000 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.tax-mode` | EXCLUSIVE | global | yes | PARTIAL | The customer app adds tax and fee on top of the price | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.service-tax-bp` | 500 | global | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.fee-tax-bp` | 1800 | global | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.minimum-charge-paise` | 0 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.peak-surcharge-paise` | 1000 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.peak-windows` | 420-540,1080-1200 | global, city, zone | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.weekend-surcharge-paise` | 0 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.festival-dates` | (empty) | global, city, zone | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.festival-surcharge-paise` | 0 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.surge-bp` | 0 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.travel-slabs` | (empty) | global, city, zone | yes | PARTIAL | The customer app bill has no travel line | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.travel-reference` | NONE | global, city, zone | yes | PARTIAL | Only the zone centre can be the reference point | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.travel-worker-share-bp` | -1 | global, city, zone | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `pricing.gateway-expense-bp` | 0 | global | yes | PARTIAL | An estimate for previews and reports; no gateway is connected | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `offers.coupon-floor-paise` | 100 | global | yes | FULL |  | B: theCouponFloorAndTheAutomaticFirstBookingCouponAreApplied |
+| `offers.discount-funding` | SHARED | global | yes | FULL |  | B: workerPayFollowsTheConfiguredModel |
+| `offers.first-booking-coupon` | (empty) | global | yes | PARTIAL | The bill would show a discount the customer did not type | B: theCouponFloorAndTheAutomaticFirstBookingCouponAreApplied |
+| `pay.model` | LEVEL_RATE | global, city, zone, category, service | yes | PARTIAL | The worker app shows a rate card | B: workerPayFollowsTheConfiguredModel |
+| `pay.platform-commission-bp` | 1000 | global, city, zone, category, service, level, worker | yes | FULL |  | B: workerPayFollowsTheConfiguredModel |
+| `pay.platform-fixed-paise` | 0 | global, city, zone, category, service, level, worker | yes | FULL |  | B: workerPayFollowsTheConfiguredModel |
+| `pay.worker-hourly-paise` | 0 | global, city, zone, category, service, level, worker | yes | FULL |  | B: workerPayFollowsTheConfiguredModel |
+| `pay.level-weekday-hourly-paise` | per level (rate card) | global, city, zone, level, worker | yes | FULL |  | B: workerPayFollowsTheConfiguredModel |
+| `pay.level-weekend-hourly-paise` | per level (rate card) | global, city, zone, level, worker | yes | FULL |  | B: workerPayFollowsTheConfiguredModel |
+| `worker.level-coins-needed` | per level (rate card) | global, level | yes | FULL |  | B: coinsNeededDecideAnExpertsLevel |
+| `booking.instant-enabled` | true | global, city, zone, category, service |  | FULL |  | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `booking.scheduled-enabled` | true | global, city, zone, category, service |  | FULL |  | B: scheduledBookingsCanBeSwitchedOffAlone |
+| `booking.service-available` | true | global, city, zone, category, service |  | FULL |  | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `app.new-bookings-enabled` | true | global, city, zone | yes | FULL |  | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `booking.min-minutes` | 30 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `booking.max-minutes` | 480 | global, city, zone, category, service | yes | FULL |  | A: pricingPayAndPolicySettingsChangeWhatABookingFreezes |
+| `booking.slot-interval-minutes` | 30 | global |  | PARTIAL | The schedule screen draws half-hour slots | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.first-slot-minute` | 420 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.last-slot-minute` | 1230 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.bookable-days` | 7 | global |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.same-day-lead-minutes` | 60 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.enforce-operating-hours` | true | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.opens-at-hour` | 6 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.closes-at-hour` | 22 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.max-extra-minutes` | 240 | global, city, zone, category, service |  | FULL |  | B: extensionLimitCompletionCodeAndComplaintWindowAreEnforced |
+| `booking.reschedule-limit` | 1 | global, city, zone, category, service | yes | FULL |  | B: theRescheduleLimitIsEnforced |
+| `booking.payment-window-minutes` | 30 | global |  | FULL |  | A: walletBonusAndPaymentWindowAreRead |
+| `booking.unassigned-timeout-minutes` | 60 | global |  | FULL |  | B: defaultArrivalTimeAndBothWaitingLimitsAreUsed |
+| `allocation.initial-radius-km` | 3 | global |  | FULL |  | B: searchRadiusExpansionAndLocationAgeDecideWhoIsOffered |
+| `allocation.expanded-radius-km` | 5 | global |  | FULL |  | B: searchRadiusExpansionAndLocationAgeDecideWhoIsOffered |
+| `allocation.expand-after-seconds` | 60 | global |  | FULL |  | B: searchRadiusExpansionAndLocationAgeDecideWhoIsOffered |
+| `allocation.preferred-head-start-seconds` | 120 | global |  | FULL |  | B: headStartLeadTimeOfferLifeAndDailyLimitAreUsed |
+| `allocation.offer-ttl-seconds` | 60 | global |  | FULL |  | B: headStartLeadTimeOfferLifeAndDailyLimitAreUsed |
+| `allocation.timeout-seconds` | 300 | global |  | FULL |  | B: defaultArrivalTimeAndBothWaitingLimitsAreUsed |
+| `allocation.dispatch-lead-minutes` | 30 | global |  | FULL |  | B: headStartLeadTimeOfferLifeAndDailyLimitAreUsed |
+| `allocation.default-eta-minutes` | 10 | global |  | FULL |  | B: defaultArrivalTimeAndBothWaitingLimitsAreUsed |
+| `allocation.location-fresh-seconds` | 60 | global |  | FULL |  | B: searchRadiusExpansionAndLocationAgeDecideWhoIsOffered |
+| `allocation.max-daily-minutes` | 0 | global |  | FULL |  | B: headStartLeadTimeOfferLifeAndDailyLimitAreUsed |
+| `allocation.weights` | 40,25,15,10,10 | global |  | FULL |  | B: rankingFollowsTheConfiguredWeights |
+| `allocation.travel-buffer-minutes` | 0 | global |  | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
+| `allocation.arrival-target-minutes` | 30 | global |  | PARTIAL | Late arrivals are counted on the dashboard; nothing happens automatically | B: lateArrivalAndLowRatingThresholdsChangeTheDashboard |
+| `cancellation.policy` | APP | global, city, zone, category, service | yes | PARTIAL | The apps print the cancellation text | B: theApprovedPolicyChargesItsOwnFeesOnceSwitchedOn |
+| `cancellation.fee-paise` | 4900 | global, city, zone, category, service | yes | PARTIAL | The apps print the fee | B: theCurrentPolicyChargesTheConfiguredCancellationFees |
+| `cancellation.free-before-minutes` | 120 | global, city, zone, category, service | yes | PARTIAL | The apps print the cut-off | B: theCurrentPolicyChargesTheConfiguredCancellationFees |
+| `cancellation.arrived-fee-bp` | 10000 | global, city, zone, category, service | yes | PARTIAL | The apps say the full charge applies after arrival | B: theCurrentPolicyChargesTheConfiguredCancellationFees |
+| `cancellation.approved-before-assignment-fee-paise` | -1 | global, city, zone, category, service | yes | FULL |  | B: theApprovedPolicyChargesItsOwnFeesOnceSwitchedOn |
+| `cancellation.approved-after-acceptance-fee-paise` | -1 | global, city, zone, category, service | yes | FULL |  | B: theApprovedPolicyChargesItsOwnFeesOnceSwitchedOn |
+| `cancellation.approved-free-before-minutes` | 30 | global, city, zone, category, service | yes | FULL |  | B: theApprovedPolicyChargesItsOwnFeesOnceSwitchedOn |
+| `cancellation.approved-arrived-fee-bp` | 5000 | global, city, zone, category, service | yes | FULL |  | B: theApprovedPolicyChargesItsOwnFeesOnceSwitchedOn |
+| `cancellation.customer-no-show-wait-minutes` | 15 | global, city, zone, category, service | yes | FULL |  | B: noShowWaitingTimesAndChargeAreEnforced |
+| `cancellation.customer-no-show-charge-bp` | 5000 | global, city, zone, category, service | yes | FULL |  | B: noShowWaitingTimesAndChargeAreEnforced |
+| `cancellation.worker-no-show-wait-minutes` | 15 | global, city, zone, category, service | yes | FULL |  | B: noShowWaitingTimesAndChargeAreEnforced |
+| `cancellation.complaint-window-hours` | 24 | global, city, zone, category, service | yes | FULL |  | B: extensionLimitCompletionCodeAndComplaintWindowAreEnforced |
+| `cancellation.fee-worker-share-bp` | 0 | global, city, zone, category, service | yes | FULL |  | A: anExpertsShareOfACancellationFeeIsFrozenAndPaidOnce |
+| `tips.min-paise` | 1000 | global | yes | FULL |  | B: tipLimitsAndTipWindowAreEnforced |
+| `tips.max-paise` | 200000 | global | yes | FULL |  | B: tipLimitsAndTipWindowAreEnforced |
+| `tips.window-days` | 7 | global |  | FULL |  | B: tipLimitsAndTipWindowAreEnforced |
+| `payments.wallet-top-up-enabled` | true | global | yes | PARTIAL | The customer app offers adding money | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `payments.top-up-bonus-threshold-paise` | 50000 | global | yes | PARTIAL | The wallet screen advertises the bonus | A: walletBonusAndPaymentWindowAreRead |
+| `payments.top-up-bonus-percent` | 5 | global | yes | PARTIAL | The wallet screen advertises the bonus | A: walletBonusAndPaymentWindowAreRead |
+| `payout.early-percent` | 60 | global | yes | FULL |  | B: earlyPayoutShareStepTaxRatesAndAccountHoldAreUsed |
+| `payout.early-step-paise` | 5000 | global | yes | FULL |  | B: earlyPayoutShareStepTaxRatesAndAccountHoldAreUsed |
+| `payout.tds-with-pan-bp` | 100 | global | yes | FULL |  | B: earlyPayoutShareStepTaxRatesAndAccountHoldAreUsed |
+| `payout.tds-without-pan-bp` | 2000 | global | yes | FULL |  | B: earlyPayoutShareStepTaxRatesAndAccountHoldAreUsed |
+| `payout.destination-hold-hours` | 24 | global | yes | FULL |  | B: earlyPayoutShareStepTaxRatesAndAccountHoldAreUsed |
+| `payout.frequency` | WEEKLY | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
+| `payout.minimum-paise` | 0 | global | yes | FULL |  | A: payoutMinimumReviewThresholdAndRefundLimitAreEnforced |
+| `payout.refund-approval-limit-paise` | 0 | global | yes | FULL |  | B: refundsAboveTheLimitNeedFinanceOrASuperAdministrator |
+| `payout.suspicious-review-threshold-paise` | 0 | global | yes | FULL |  | A: payoutMinimumReviewThresholdAndRefundLimitAreEnforced |
+| `worker.police-required-for-all` | true | global | yes | PARTIAL | The worker app demands a police certificate from everyone | B: documentRequirementsDecideWhoMayWork |
+| `worker.min-references` | 2 | global | yes | FULL |  | B: sensitiveServicesNeedTheConfiguredReferences |
+| `worker.document-valid-days` | 365 | global | yes | FULL |  | B: documentRequirementsDecideWhoMayWork |
+| `worker.strict-onboarding` | false | global | yes | PARTIAL | The worker app has no screens for the extra checks | B: documentRequirementsDecideWhoMayWork |
+| `worker.high-risk-services` | Baby care,Elder care | global | yes | FULL |  | B: sensitiveServicesNeedTheConfiguredReferences |
+| `worker.referral-reward-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
+| `worker.incentive-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
+| `offers.customer-referral-reward-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
+| `visit.completion-code-required` | false | global | yes | PARTIAL | The worker app never sends a completion code | B: extensionLimitCompletionCodeAndComplaintWindowAreEnforced |
+| `safety.overdue-after-minutes` | 30 | global | yes | PARTIAL | Alerts are recorded; message delivery is simulated | B: reminderAndOverdueTimesDecideWhenPeopleAreTold |
+| `safety.check-in-interval-minutes` | 60 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
+| `safety.emergency-contact` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `safety.rating-review-threshold-tenths` | 35 | global |  | PARTIAL | Experts below it are counted on the dashboard; nothing happens automatically | B: lateArrivalAndLowRatingThresholdsChangeTheDashboard |
+| `safety.escalation-hours` | 24 | global |  | PARTIAL | Older open cases are counted on the dashboard; nothing happens automatically | A: dashboardThresholdsDecideWhatIsCounted |
+| `notifications.reminder-before-minutes` | 30 | global |  | FULL |  | B: reminderAndOverdueTimesDecideWhenPeopleAreTold |
+| `notifications.document-expiry-reminder-days` | 30 | global |  | PARTIAL | Documents expiring in this time are counted on the dashboard; no reminder is sent; nothing happens automatically | A: dashboardThresholdsDecideWhatIsCounted |
+| `zones.require-coordinates` | false | global | yes | PARTIAL | The address form sends no coordinates, so every app booking would be refused | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `app.registration-enabled` | true | global | yes | FULL |  | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `app.min-customer-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.min-worker-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.update-mandatory` | false | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.terms-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.privacy-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.feature-flags` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |

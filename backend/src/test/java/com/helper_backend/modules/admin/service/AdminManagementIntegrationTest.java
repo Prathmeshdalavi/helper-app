@@ -312,7 +312,7 @@ class AdminManagementIntegrationTest extends IntegrationTestSupport {
 		get("/admin/experts/" + onlineExpert(admin()).id(), boss).ok().at("$.data.level");
 	}
 
-	/** PDF export cannot draw Devanagari yet (see the coverage report); the spreadsheet formats must keep it. */
+	/** The spreadsheet formats must keep Devanagari text; the PDF is covered by PdfExportTest. */
 	@Test
 	void hindiAndMarathiSurviveTheApiAndSpreadsheetExports() throws Exception {
 		Login boss = signIn("SUPER_ADMIN");

@@ -232,9 +232,13 @@ class ConfigurationAuditIntegrationTest extends IntegrationTestSupport {
 		assertThat(schedule.slots(now.with(parse("booking.same-day-lead-minutes=1440")), ConfigContext.GLOBAL,
 				schedule.today())).isEmpty();
 		assertThat(schedule.slots(now, ConfigContext.GLOBAL, tomorrow)).isNotEmpty();
-		assertThatThrownBy(() -> schedule.requireOpenNow(now.with(parse("booking.enforce-operating-hours=true;"
-				+ "booking.opens-at-hour=0;booking.closes-at-hour=1;")), ConfigContext.GLOBAL))
-				.as("only passes between midnight and 1am").isInstanceOfAny(ApiException.class);
+		// A one hour window that never includes the current hour, whenever the test runs.
+		int hour = Instant.now().atZone(schedule.zone()).getHour();
+		String shut = "booking.enforce-operating-hours=true;" + (hour < 12
+				? "booking.opens-at-hour=20;booking.closes-at-hour=21"
+				: "booking.opens-at-hour=1;booking.closes-at-hour=2");
+		assertThatThrownBy(() -> schedule.requireOpenNow(now.with(parse(shut)), ConfigContext.GLOBAL))
+				.isInstanceOf(ApiException.class);
 	}
 
 	// ---------------------------------------------------------------- behaviour: live requests

@@ -82,8 +82,8 @@ A preview does not check coupon rules: pass the discount as `discountPaise`.
 `GET /admin/records` describes each list the role may read: columns, filters, search, date filter, default sort.
 `GET /admin/records/{name}?page=0&size=25&sort=-createdAt&q=text&from=2027-01-01&to=2027-01-31&status=...`.
 Add `format=csv|xlsx|pdf` to download up to 5,000 rows (header `X-Truncated: true` when more exist). Download
-with `fetch` and a Blob, because the request needs the `Authorization` header. The PDF shows non-Latin text as
-`?`; use CSV or Excel for Hindi or Marathi.
+with `fetch` and a Blob, because the request needs the `Authorization` header. All three formats keep Hindi and
+Marathi text; other non-Latin scripts show as `?` in the PDF only.
 
 The older list endpoints (`/admin/experts`, `/admin/bookings`, `/admin/payouts` and so on) still return a plain
 array of up to 100 items. Use `/admin/records/*` for new screens.

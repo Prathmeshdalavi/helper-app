@@ -7,9 +7,9 @@ on one development machine with test databases; nothing was deployed and no real
 
 | # | Defect | Fix |
 |---|---|---|
-| 1 | A burst of about 10 or more simultaneous bookings (or other rate-limited requests inside a transaction) used up the connection pool; requests failed with `500` for several seconds | The rate limiter has its own 3-connection pool |
+| 1 | A burst of about 10 or more simultaneous bookings (or other rate-limited requests inside a transaction) used up the connection pool; requests failed with `500` for several seconds | The rate limiter has its own pool (3 connections by default) |
 | 2 | A provider repeating a late callback could refund twice at the gateway | The refund row is claimed before money moves |
-| 3 | The ledger missed cancellation fees, wallet bonuses, complaint refunds, manual incentives, cash collected and product costs | All are journalled from now on. Earlier gaps are not back-filled |
+| 3 | The ledger missed wallet bonuses, complaint refunds, manual incentives, cash collected and product costs | Journalled from now on. Earlier gaps are not back-filled |
 | 4 | An operator cancelling a running visit kept the money for paid extra time | Refunded |
 | 5 | A complaint refund on an active booking could be paid again by a later cancellation | Only after the visit is completed or cancelled |
 | 6 | Admin earnings and payouts could be created twice by a double click | `Idempotency-Key` is required |
@@ -17,6 +17,12 @@ on one development machine with test databases; nothing was deployed and no real
 | 8 | Offering work used only a zone's circle and ignored its drawn outline | Follows the outline |
 | 9 | Out-of-range coordinates were accepted by the zone checks, and a self-crossing outline was accepted without PostGIS | Both refused |
 | 10 | Missing foreign key, value checks, history protection and indexes | Migration V16 |
+| 11 | With PostGIS installed, upgrading a database stopped at V11 to V13 failed | Spatial indexes are created only once the outline column exists |
+| 12 | Hindi and Marathi printed as `?` in PDF exports | Embedded Noto Sans Devanagari (SIL OFL 1.1), shaped by the JDK |
+| 13 | With `payout.refund-approval-limit-paise` set, a complaint refund above it failed with `500` (wrong column name) | Fixed; tested |
+
+An earlier fix in this step also booked kept cancellation and no-show fees as platform revenue. Who receives
+them is not decided, so that was withdrawn: they stay in `CUSTOMER_FUNDS` ([open decisions](open-decisions.md)).
 
 ## Database (V16)
 
@@ -27,10 +33,18 @@ totals identical; backup and restore into a new database gave the same totals.
 
 ## Configuration
 
-149 settings: 73 `FULL`, 70 `PARTIAL` (36 of them message templates), 6 `FUTURE`. Every setting was checked for
-its default, bad values, allowed scopes, approval rule, scheduling and rollback. Behaviour is tested for the
-main pricing, pay, booking, cancellation, wallet, payout, application and dashboard settings; **not every one
-of the 149 has its own behaviour test**.
+149 settings: 73 `FULL`, 70 `PARTIAL` (36 of them message templates), 6 `FUTURE`. Every setting is checked for
+its default, bad values, allowed scopes, approval rule, scheduling and rollback. All 143 that the backend reads
+also have a test that changes them and sees the behaviour change, and the build fails if a new setting has
+none. The table with the status, limitation and test of each is in
+[business configuration](business-configuration.md#settings). `PARTIAL` mostly means an app or a real provider
+is still missing.
+
+## PDF export
+
+A generated sample was checked by eye (reph, vowel signs, conjuncts, `ऱ्हाणे`, Devanagari digits, mixed
+English) and its extracted text matched. CI builds such a PDF inside the production image. Wording of the
+message templates has not been reviewed by a native speaker.
 
 ## Load (local only, not a capacity claim)
 
@@ -47,6 +61,10 @@ Slowest was the reconciliation report (p95 260 ms and 487 ms). Peak server memor
 second run had 2,000 errors (booking rate limits and pool exhaustion). Afterwards: no worker with two live
 visits, no unbalanced journal, no double charge, no deadlock.
 
+Repeated after the later fixes: 47,520 requests with no pause, p95 228 ms, no errors, and again no unbalanced
+journal, double charge, over-refund or expert with two live visits. Connection sizing for several instances is
+in [deployment and operations](deployment-and-operations.md).
+
 ## Failure and recovery
 
 Two backends on one database: a setting approved on one was served by the other at once. With the database
@@ -59,8 +77,9 @@ provider does not affect bookings; a refund that times out leaves the visit unch
 
 | Item | Needs |
 |---|---|
-| PDF export shows Hindi and Marathi as `?` (CSV, Excel and the API keep them) | A bundled Devanagari font and a PDF library that shapes it |
-| PostGIS queries and Docker start-up are not run locally | The CI jobs, after a push |
+| PostGIS and Docker are checked by CI only, not locally; Cloud SQL is untried | A deployment target |
+| Frontend dependency advisories in `admin-web` | The frontend developer: [advisories](frontend-security-advisories.md) |
+| Money, tax and ledger choices | [Open decisions](open-decisions.md) |
 | A pending gateway refund is never completed or retried | The real provider's contract |
 | Payouts can only draw on the current month's earnings; older unpaid amounts stay | Business rule |
 | TDS is calculated but not journalled | Tax decision |
