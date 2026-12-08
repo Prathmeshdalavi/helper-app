@@ -3,6 +3,7 @@ package com.helper_backend.modules.admin.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -309,6 +310,29 @@ class AdminManagementIntegrationTest extends IntegrationTestSupport {
 		get("/admin/dashboard", boss).ok().at("$.data.money.platformRevenue");
 		get("/admin/users/" + customer.id(), boss).ok();
 		get("/admin/experts/" + onlineExpert(admin()).id(), boss).ok().at("$.data.level");
+	}
+
+	/** PDF export cannot draw Devanagari yet (see the coverage report); the spreadsheet formats must keep it. */
+	@Test
+	void hindiAndMarathiSurviveTheApiAndSpreadsheetExports() throws Exception {
+		Login boss = signIn("SUPER_ADMIN");
+		String name = "प्रतीक्षा ऱ्हाणे ज़ोया";
+		Login customer = customer();
+		jdbc.update("update users set full_name = ? where id = ?", name, customer.id());
+		String query = "/admin/records/customers?q=" + customer.phone();
+		assertThat(new String(download(query, boss).getContentAsByteArray(), StandardCharsets.UTF_8)).contains(name);
+		assertThat(new String(download(query + "&format=csv", boss).getContentAsByteArray(), StandardCharsets.UTF_8))
+				.contains(name);
+		try (var zip = new ZipInputStream(
+				new ByteArrayInputStream(download(query + "&format=xlsx", boss).getContentAsByteArray()))) {
+			String sheet = null;
+			for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+				if (entry.getName().endsWith("sheet1.xml")) {
+					sheet = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+				}
+			}
+			assertThat(sheet).contains(name);
+		}
 	}
 
 	@Test

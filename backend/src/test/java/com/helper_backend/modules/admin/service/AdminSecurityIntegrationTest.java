@@ -73,7 +73,7 @@ class AdminSecurityIntegrationTest extends IntegrationTestSupport {
 		jdbc.update("insert into earning_entries (expert_id, type, amount_paise, occurred_on) "
 				+ "values (?, 'JOB', 100000, current_date)", expert.id());
 
-		String payout = post("/admin/experts/" + expert.id() + "/payouts", maker, "{\"amount\":500}").ok()
+		String payout = money("/admin/experts/" + expert.id() + "/payouts", maker, "{\"amount\":500}").ok()
 				.at("$.data.id");
 		put("/admin/payouts/" + payout, maker, "{\"status\":\"paid\"}").fails(409, "INVALID_STATE");
 		post("/admin/payouts/" + payout + "/approve", maker, null).fails(409, "INVALID_STATE");

@@ -15,6 +15,7 @@ import com.helper_backend.common.util.Money;
 import com.helper_backend.modules.configuration.ConfigSnapshot;
 import com.helper_backend.modules.configuration.ConfigurationService;
 import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.ledger.LedgerService;
 
 /** Every balance change happens under a row lock and writes a ledger line in the same transaction. */
 @Service
@@ -28,7 +29,10 @@ public class WalletService {
 	private final ConfigurationService configuration;
 	private final SettingCatalog settings;
 
-	public WalletService(Db db, ConfigurationService configuration, SettingCatalog settings) {
+	private final LedgerService ledger;
+
+	public WalletService(Db db, ConfigurationService configuration, SettingCatalog settings, LedgerService ledger) {
+		this.ledger = ledger;
 		this.db = db;
 		this.configuration = configuration;
 		this.settings = settings;
@@ -78,7 +82,7 @@ public class WalletService {
 	}
 
 	@Transactional(propagation = Propagation.MANDATORY)
-	public void topUp(UUID userId, long amountPaise) {
+	public void topUp(UUID userId, UUID paymentId, long amountPaise) {
 		lock(userId);
 		ConfigSnapshot config = configuration.current();
 		int percent = config.get(settings.topUpBonusPercent);
@@ -88,6 +92,7 @@ public class WalletService {
 		entry(userId, "Added to wallet", null, amountPaise, null);
 		if (bonus > 0) {
 			entry(userId, "Bonus on top-up", percent + "% extra", bonus, null);
+			ledger.bonusGranted(paymentId, userId, bonus);
 		}
 	}
 

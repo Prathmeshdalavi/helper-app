@@ -381,6 +381,8 @@ Response `data`:
 
 ### POST /admin/experts/{id}/earnings
 
+Requires `Idempotency-Key` (400 without it).
+
 Auth: ADMIN.
 
 Request:
@@ -473,6 +475,8 @@ Response `data`:
 ```
 
 ### POST /admin/experts/{id}/payouts
+
+Requires `Idempotency-Key` (400 without it).
 
 Auth: ADMIN. Errors: INSUFFICIENT_BALANCE.
 
@@ -1399,3 +1403,8 @@ Request and response shapes: `openapi.json` or Swagger. Rules: [business rules](
 | POST | /shared/visit | Public |
 | GET | /zones/check | Signed in |
 | POST | /zones/waitlist | Signed in |
+
+### GET /app/config
+
+Public. Minimum supported app versions, whether the update is mandatory, terms and privacy versions, the
+emergency contact and feature flags, all from business configuration. Neither app calls it yet.

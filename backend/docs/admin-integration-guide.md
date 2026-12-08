@@ -88,14 +88,21 @@ with `fetch` and a Blob, because the request needs the `Authorization` header. T
 The older list endpoints (`/admin/experts`, `/admin/bookings`, `/admin/payouts` and so on) still return a plain
 array of up to 100 items. Use `/admin/records/*` for new screens.
 
-Send an `Idempotency-Key` header (a new UUID per click, the same one when retrying) when creating a payout or
-an earning.
+`POST /admin/experts/{id}/earnings` and `POST /admin/experts/{id}/payouts` **require** an `Idempotency-Key`
+header (a new UUID per click, the same one when retrying). Without it the answer is `400`.
+
+A refund from a complaint is possible only once the visit is completed or cancelled. Above
+`payout.refund-approval-limit-paise` (when set) only Finance or a super admin may give it. A payout at or above
+`payout.suspicious-review-threshold-paise` (when set) needs a second administrator's approval before it can be
+marked paid.
 
 ## Dashboard data
 
 `GET /admin/dashboard` gives: bookings by status and per day, new customers and workers, and open work now
 (workers online, documents in review, complaints, safety events, incidents, bookings waiting for a worker).
-`money` and `payoutsWaiting` appear only for roles with `finance:read`.
+`money` and `payoutsWaiting` appear only for roles with `finance:read`. `now` also carries
+`complaintsPastEscalation`, `safetyEventsPastEscalation`, `lateArrivals`, `workersBelowRating` and
+`documentsExpiringSoon`, driven by the matching settings.
 
 ## Changes needed in the customer and worker apps
 
@@ -113,7 +120,7 @@ None of these is needed for the dashboard itself. They are needed before an admi
 | `visit.completion-code-required` | Worker app must send the completion code |
 | `worker.strict-onboarding` | Screens for the extra checks |
 | `zones.require-coordinates` | Map pin in the address form |
-| `app.min-*-version`, `app.feature-flags` | Apps and backend do not read them yet |
+| `app.min-*-version`, `app.update-mandatory`, `app.feature-flags`, terms and privacy versions, `safety.emergency-contact` | Read `GET /api/v1/app/config` (public, no sign-in) at start; the apps do not call it yet |
 
 ## Needs a third party before it really works
 
@@ -522,7 +529,7 @@ Response `data`:
 
 Response `data`:
 ```json
-[{"id":"8085ff0a-23b7-491d-a4d8-ba61c718124b","createdAt":"2026-12-08T09:33:22.397504Z","lastSeenAt":"2026-12-08T09:33:22.986082Z","expiresAt":"2026-12-08T21:33:22.398872Z"},{"id":"d8189ecf-2677-4132-874a-2eea938a135e","createdAt":"2026-12-08T09:32:10.686915Z","lastSeenAt":"2026-12-08T09:32:23.421679Z","expiresAt":"2026-12-08T21:32:10.687078Z"}]
+[{"id":"f4d05a09-75ac-4157-b367-e85593582d89","createdAt":"2026-12-08T10:24:09.756419Z","lastSeenAt":"2026-12-08T10:24:10.377369Z","expiresAt":"2026-12-08T22:24:09.755970Z"},{"id":"0fe23f53-4d9a-455d-966f-833e586d201e","createdAt":"2026-12-08T10:22:36.460430Z","lastSeenAt":"2026-12-08T10:22:36.719780Z","expiresAt":"2026-12-08T22:22:36.460161Z"}]
 ```
 
 ### Dashboard
@@ -531,7 +538,7 @@ Response `data`:
 
 Response `data`:
 ```json
-{"from":"2026-12-01","to":"2026-12-08","bookingsByStatus":[{"status":"CANCELLED","count":30},{"status":"COMPLETED","count":105}],"newCustomers":439,"newWorkers":47,"now":{"workersOnline":0,"documentsInReview":0,"openComplaints":0,"openSafetyEvents":0,"openIncidents":0,"waitingForExpert":0},"daily":[{"day":"2026-12-01","bookings":31,"completed":27,"cancelled":4}],"money":{"completedValue":15461.25,"platformFees":1050,"tax":866.25,"discounts":0,"workerPay":12600,"platformRevenue":1995},"payoutsWaiting":{"count":0,"amount":0}}
+{"from":"2026-12-01","to":"2026-12-08","bookingsByStatus":[{"status":"CANCELLED","count":7792},{"status":"COMPLETED","count":105}],"newCustomers":439,"newWorkers":47,"now":{"workersOnline":0,"documentsInReview":0,"openComplaints":0,"openSafetyEvents":0,"openIncidents":0,"waitingForExpert":40,"complaintsPastEscalation":0,"safetyEventsPastEscalation":0,"lateArrivals":0,"workersBelowRating":0,"documentsExpiringSoon":0},"daily":[{"day":"2026-12-01","bookings":31,"completed":27,"cancelled":4}],"money":{"completedValue":15461.25,"platformFees":1050,"tax":866.25,"discounts":0,"workerPay":12600,"platformRevenue":1995},"payoutsWaiting":{"count":0,"amount":0}}
 ```
 
 ### Available lists
@@ -549,7 +556,7 @@ Response `data`:
 
 Response `data`:
 ```json
-{"items":[{"id":"e9ee64ca-8f15-421b-bc6a-b36f6bdf2bcf","code":"P360","kind":"INSTANT","status":"CANCELLED","service":"Cleaning","startAt":"2026-12-08T03:31:56.272600Z","minutes":60,"total":147.25,"discount":0,"customerId":"73ff7366-f7fb-473a-ae04-43fe21cb5ea7","expertId":"04e68abd-c12b-4619-966b-cec589a0db67","createdAt":"2026-12-08T03:31:56.272600Z"}],"page":0,"size":1,"total":10000,"totalPages":10000}
+{"items":[{"id":"da26bf66-4731-4053-9f79-4a017443fa54","code":"HC8760","kind":"INSTANT","status":"CANCELLED","service":"Cleaning","startAt":"2026-12-08T10:22:10.425348Z","minutes":60,"total":168.25,"discount":0,"customerId":"b60fcd17-b0f5-46f0-a80a-7ee72becc427","expertId":null,"createdAt":"2026-12-08T10:22:10.397798Z"}],"page":0,"size":1,"total":17762,"totalPages":17762}
 ```
 
 ### Customer overview
@@ -576,7 +583,7 @@ Response `data`:
 
 Response `data`:
 ```json
-{"price":{"listPaise":12900,"surchargePaise":0,"discountPaise":0,"servicePaise":12900,"platformFeePaise":1000,"travelPaise":0,"taxPaise":825,"totalPaise":14725,"taxMode":"EXCLUSIVE","serviceTaxBp":500,"feeTaxBp":1800,"gatewayExpenseBp":0},"configVersions":[],"revenue":{"workerPayPaise":12000,"commissionPaise":900,"grossPaise":1900,"gatewayExpensePaise":0,"netEstimatePaise":1900}}
+{"price":{"listPaise":14900,"surchargePaise":0,"discountPaise":0,"servicePaise":14900,"platformFeePaise":1000,"travelPaise":0,"taxPaise":925,"totalPaise":16825,"taxMode":"EXCLUSIVE","serviceTaxBp":500,"feeTaxBp":1800,"gatewayExpenseBp":0},"configVersions":[]}
 ```
 
 ### Report
@@ -622,7 +629,7 @@ Request:
 
 Response `data`:
 ```json
-{"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"currentValue":null,"proposedValue":"1500","effectiveFrom":"2026-12-08T09:33:23.347128400Z","valid":true,"problem":null,"needsSecondApprover":true,"needsAppsReady":false,"status":"FULL","statusNote":null}
+{"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"currentValue":"1500","proposedValue":"1500","effectiveFrom":"2026-12-08T10:24:10.744991500Z","valid":true,"problem":null,"needsSecondApprover":true,"needsAppsReady":false,"status":"FULL","statusNote":null}
 ```
 
 ### Create a draft
@@ -636,7 +643,7 @@ Request:
 
 Response `data`:
 ```json
-{"id":"fa7f64db-8ac2-43de-93db-50d5c812420a","version":1,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"DRAFT","newValue":"1500","oldValue":null,"currentValue":null,"sensitive":true,"reason":"Example change","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T09:33:23.367660Z","submittedAt":null,"decidedAt":null,"rollbackOf":null}
+{"id":"fd84f4ef-615a-4ebe-8920-8a3f1aac5990","version":6,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"DRAFT","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example change","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T10:24:10.756669Z","submittedAt":null,"decidedAt":null,"rollbackOf":null}
 ```
 
 ### Submit
@@ -645,7 +652,7 @@ Response `data`:
 
 Response `data`:
 ```json
-{"id":"fa7f64db-8ac2-43de-93db-50d5c812420a","version":1,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"PENDING_APPROVAL","newValue":"1500","oldValue":null,"currentValue":null,"sensitive":true,"reason":"Example change","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T09:33:23.367660Z","submittedAt":"2026-12-08T09:33:23.396672Z","decidedAt":null,"rollbackOf":null}
+{"id":"fd84f4ef-615a-4ebe-8920-8a3f1aac5990","version":6,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"PENDING_APPROVAL","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example change","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T10:24:10.756669Z","submittedAt":"2026-12-08T10:24:10.764433Z","decidedAt":null,"rollbackOf":null}
 ```
 
 ### Approve (a second administrator)
@@ -659,7 +666,7 @@ Request:
 
 Response `data`:
 ```json
-{"id":"fa7f64db-8ac2-43de-93db-50d5c812420a","version":1,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"ACTIVE","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example change","note":"Agreed","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","effectiveFrom":"2026-12-08T09:33:23.434286Z","createdAt":"2026-12-08T09:33:23.367660Z","submittedAt":"2026-12-08T09:33:23.396672Z","decidedAt":"2026-12-08T09:33:23.434286Z","rollbackOf":null}
+{"id":"fd84f4ef-615a-4ebe-8920-8a3f1aac5990","version":6,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"ACTIVE","newValue":"1500","oldValue":"1500","currentValue":"1500","sensitive":true,"reason":"Example change","note":"Agreed","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","effectiveFrom":"2026-12-08T10:24:10.772448Z","createdAt":"2026-12-08T10:24:10.756669Z","submittedAt":"2026-12-08T10:24:10.764433Z","decidedAt":"2026-12-08T10:24:10.772448Z","rollbackOf":null}
 ```
 
 ### History of a setting
@@ -668,7 +675,7 @@ Response `data`:
 
 Response `data`:
 ```json
-[{"id":"fa7f64db-8ac2-43de-93db-50d5c812420a","version":1,"state":"ACTIVE","newValue":"1500","oldValue":null,"reason":"Example change","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","note":"Agreed","effectiveFrom":"2026-12-08T09:33:23.434286Z","createdAt":"2026-12-08T09:33:23.367660Z","submittedAt":"2026-12-08T09:33:23.396672Z","decidedAt":"2026-12-08T09:33:23.434286Z","rollbackOf":null}]
+[{"id":"fd84f4ef-615a-4ebe-8920-8a3f1aac5990","version":6,"state":"ACTIVE","newValue":"1500","oldValue":"1500","reason":"Example change","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","note":"Agreed","effectiveFrom":"2026-12-08T10:24:10.772448Z","createdAt":"2026-12-08T10:24:10.756669Z","submittedAt":"2026-12-08T10:24:10.764433Z","decidedAt":"2026-12-08T10:24:10.772448Z","rollbackOf":null},{"id":"420b3fef-2810-4741-b749-5693bf157820","version":3,"state":"WITHDRAWN","newValue":"1500","oldValue":null,"reason":"Example change","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"note":null,"effectiveFrom":null,"createdAt":"2026-12-08T09:33:23.536221Z","submittedAt":null,"decidedAt":null,"rollbackOf":null}]
 ```
 
 ### Roll back
@@ -682,7 +689,7 @@ Request:
 
 Response `data`:
 ```json
-{"id":"26742e3b-8588-4d7e-8b14-2aaea3dc77a1","version":2,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"DRAFT","newValue":null,"oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example rollback","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T09:33:23.481260Z","submittedAt":null,"decidedAt":null,"rollbackOf":"fa7f64db-8ac2-43de-93db-50d5c812420a"}
+{"id":"73769dd4-e24c-4db6-8dfa-47cca23fac01","version":7,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"DRAFT","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example rollback","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T10:24:10.850896Z","submittedAt":null,"decidedAt":null,"rollbackOf":"fd84f4ef-615a-4ebe-8920-8a3f1aac5990"}
 ```
 
 ### Reject
@@ -696,7 +703,7 @@ Request:
 
 Response `data`:
 ```json
-{"id":"26742e3b-8588-4d7e-8b14-2aaea3dc77a1","version":2,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"REJECTED","newValue":null,"oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example rollback","note":"Example","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","effectiveFrom":null,"createdAt":"2026-12-08T09:33:23.481260Z","submittedAt":"2026-12-08T09:33:23.506557Z","decidedAt":"2026-12-08T09:33:23.523806Z","rollbackOf":"fa7f64db-8ac2-43de-93db-50d5c812420a"}
+{"id":"73769dd4-e24c-4db6-8dfa-47cca23fac01","version":7,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"REJECTED","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example rollback","note":"Example","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","effectiveFrom":null,"createdAt":"2026-12-08T10:24:10.850896Z","submittedAt":"2026-12-08T10:24:10.867904Z","decidedAt":"2026-12-08T10:24:10.884511Z","rollbackOf":"fd84f4ef-615a-4ebe-8920-8a3f1aac5990"}
 ```
 
 ### Withdraw
@@ -705,7 +712,7 @@ Response `data`:
 
 Response `data`:
 ```json
-{"id":"420b3fef-2810-4741-b749-5693bf157820","version":3,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"WITHDRAWN","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example change","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T09:33:23.536221Z","submittedAt":null,"decidedAt":null,"rollbackOf":null}
+{"id":"5988fd1c-ab7c-4fcc-a043-84085ea23b26","version":8,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"WITHDRAWN","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example change","note":null,"changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":null,"effectiveFrom":null,"createdAt":"2026-12-08T10:24:10.898294Z","submittedAt":null,"decidedAt":null,"rollbackOf":null}
 ```
 
 ### One version
@@ -714,7 +721,7 @@ Response `data`:
 
 Response `data`:
 ```json
-{"id":"fa7f64db-8ac2-43de-93db-50d5c812420a","version":1,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"ACTIVE","newValue":"1500","oldValue":null,"currentValue":"1500","sensitive":true,"reason":"Example change","note":"Agreed","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","effectiveFrom":"2026-12-08T09:33:23.434286Z","createdAt":"2026-12-08T09:33:23.367660Z","submittedAt":"2026-12-08T09:33:23.396672Z","decidedAt":"2026-12-08T09:33:23.434286Z","rollbackOf":null}
+{"id":"fd84f4ef-615a-4ebe-8920-8a3f1aac5990","version":6,"key":"pricing.platform-fee-paise","scope":{"city":"Thane","zone":null,"category":null,"service":null,"level":null,"worker":null},"state":"ACTIVE","newValue":"1500","oldValue":"1500","currentValue":"1500","sensitive":true,"reason":"Example change","note":"Agreed","changedBy":"67635f8d-726e-403b-b4c4-c57e1b02d0e1","approvedBy":"884ffbf5-0da2-4b3f-bbf1-86cf90cc210b","effectiveFrom":"2026-12-08T10:24:10.772448Z","createdAt":"2026-12-08T10:24:10.756669Z","submittedAt":"2026-12-08T10:24:10.764433Z","decidedAt":"2026-12-08T10:24:10.772448Z","rollbackOf":null}
 ```
 
 ### Draw a zone boundary
@@ -728,7 +735,7 @@ Request:
 
 Response `data`:
 ```json
-{"id":"6480a025-a5eb-42bf-bf19-ab9ab6e3b270","name":"Example 456ff8","city":"Pune","latitude":18.52,"longitude":73.85,"radiusKm":3,"active":false,"boundaryStatus":"PROVISIONAL","boundary":"{\"type\":\"Polygon\",\"coordinates\":[[[73.8,18.5],[73.9,18.5],[73.9,18.56],[73.8,18.56],[73.8,18.5]]]}"}
+{"id":"e8d57ee2-c9e3-4c41-9dd2-070eb6ff17fa","name":"Example 5aad7f","city":"Pune","latitude":18.52,"longitude":73.85,"radiusKm":3,"active":false,"boundaryStatus":"PROVISIONAL","boundary":"{\"type\":\"Polygon\",\"coordinates\":[[[73.8,18.5],[73.9,18.5],[73.9,18.56],[73.8,18.56],[73.8,18.5]]]}"}
 ```
 
 ### Approve the boundary
@@ -737,7 +744,7 @@ Response `data`:
 
 Response `data`:
 ```json
-{"id":"6480a025-a5eb-42bf-bf19-ab9ab6e3b270","name":"Example 456ff8","city":"Pune","latitude":18.52,"longitude":73.85,"radiusKm":3,"active":false,"boundaryStatus":"APPROVED","boundary":"{\"type\":\"Polygon\",\"coordinates\":[[[73.8,18.5],[73.9,18.5],[73.9,18.56],[73.8,18.56],[73.8,18.5]]]}"}
+{"id":"e8d57ee2-c9e3-4c41-9dd2-070eb6ff17fa","name":"Example 5aad7f","city":"Pune","latitude":18.52,"longitude":73.85,"radiusKm":3,"active":false,"boundaryStatus":"APPROVED","boundary":"{\"type\":\"Polygon\",\"coordinates\":[[[73.8,18.5],[73.9,18.5],[73.9,18.56],[73.8,18.56],[73.8,18.5]]]}"}
 ```
 
 ### Which zone is this

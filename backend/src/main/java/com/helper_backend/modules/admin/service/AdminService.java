@@ -8,6 +8,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
@@ -47,9 +49,15 @@ public class AdminService {
 	private final RulesProperties business;
 	private final LedgerService ledger;
 
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
 	public AdminService(Db db, Audit audit, FileStore files, BookingService bookings, ExpertService experts,
 			ExpertLifeService life, EarningsService earnings, ScheduleRules schedule, PlatformProperties props,
-			RulesProperties business, LedgerService ledger) {
+			RulesProperties business, LedgerService ledger,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.business = business;
 		this.ledger = ledger;
 		this.db = db;
@@ -264,8 +272,10 @@ public class AdminService {
 	public void addEarning(UUID admin, UUID expert, AdminRequests.Earning req) {
 		guard(admin);
 		db.require("Expert", "SELECT user_id FROM experts WHERE user_id = ? FOR UPDATE", expert);
-		db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, occurred_on) VALUES (?, ?, ?, ?)",
-				expert, req.type(), req.amount() * 100, schedule.today());
+		UUID entry = UUID.randomUUID();
+		db.update("INSERT INTO earning_entries (id, expert_id, type, amount_paise, occurred_on) VALUES (?, ?, ?, ?, ?)",
+				entry, expert, req.type(), req.amount() * 100, schedule.today());
+		ledger.adjusted(entry, expert, req.amount() * 100L, !"CASH_COLLECTED".equals(req.type()));
 		audit.record(admin, "EARNING_ADDED", "expert", expert, req.type() + " " + req.amount());
 	}
 
@@ -310,7 +320,9 @@ public class AdminService {
 				+ "FROM payouts p LEFT JOIN payout_accounts a ON a.expert_id = p.expert_id "
 				+ "WHERE p.id = ? FOR UPDATE OF p", payout);
 		if ("paid".equals(status)) {
-			if (business.makerChecker() && row.uuid("approved_by") == null) {
+			int review = configuration.current().get(settings.payoutReviewPaise);
+			boolean large = review > 0 && row.num("amount_paise") >= review;
+			if ((business.makerChecker() || large) && row.uuid("approved_by") == null) {
 				throw new ApiException(ErrorCode.INVALID_STATE, "This payout has not been approved");
 			}
 			if (row.time("hold_until") != null && row.time("hold_until").isAfter(java.time.Instant.now())) {

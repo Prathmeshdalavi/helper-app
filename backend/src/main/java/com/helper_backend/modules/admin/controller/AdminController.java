@@ -41,12 +41,11 @@ public class AdminController {
 		this.idempotency = idempotency;
 	}
 
-	/** Without a key the request behaves as before; with one, a retry returns the first answer. */
+	/** Money requests need a key, so a repeated click or retry cannot pay or credit twice. */
 	@SuppressWarnings("unchecked")
 	private Map<String, Object> once(UUID caller, String scope, String key, Object request,
 			Supplier<Map<String, ?>> work) {
-		return (Map<String, Object>) (key == null ? work.get()
-				: idempotency.run(caller, scope, key, request, work));
+		return (Map<String, Object>) idempotency.run(caller, scope, key, request, work);
 	}
 
 	@GetMapping("/experts")

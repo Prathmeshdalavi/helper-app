@@ -28,7 +28,7 @@ public record BookingTerms(List<Long> configVersions, Price price, Pay pay, Poli
 			int arrivedFeeBp, int beforeAssignmentFeePaise, int afterAcceptanceFeePaise,
 			int approvedFreeCancellationMinutes, int approvedArrivedFeeBp, int customerNoShowWaitMinutes,
 			int customerNoShowBp, int workerNoShowWaitMinutes, int rescheduleLimit, int complaintWindowHours,
-			int maxExtraMinutes, boolean completionCodeRequired) {
+			int maxExtraMinutes, boolean completionCodeRequired, Integer cancellationFeeWorkerShareBp) {
 
 		/** How long before the start a scheduled visit may still be moved or cancelled free. */
 		public int freeMinutes() {

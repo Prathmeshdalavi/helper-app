@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
@@ -60,10 +61,13 @@ public class BookingService {
 	private final ZoneService zones;
 	private final CouponService coupons;
 
+	private final LedgerService ledger;
+
 	public BookingService(Db db, ScheduleRules schedule, BookingViews views, BookingLog log, AddressService addresses,
 			PaymentService payments, RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock,
 			ZoneService zones, CouponService coupons, ConfigurationService configuration, SettingCatalog settings,
-			PricingService pricing) {
+			PricingService pricing, LedgerService ledger) {
+		this.ledger = ledger;
 		this.configuration = configuration;
 		this.settings = settings;
 		this.pricing = pricing;
@@ -279,8 +283,31 @@ public class BookingService {
 					+ "FOR UPDATE", id)
 					.ifPresent(p -> payments.refund(p, refundPaise, "Refund for " + b.str("service_title")));
 		}
+		// Only operations can cancel a running visit; extra time paid for is then given back too.
+		if ("IN_PROGRESS".equals(b.str("status"))) {
+			db.rows("SELECT * FROM payments WHERE booking_id = ? AND purpose = 'EXTENSION' AND status = 'SUCCEEDED' "
+					+ "FOR UPDATE", id)
+					.forEach(p -> payments.refund(p, p.num("amount_paise"), "Refund for " + b.str("service_title")));
+		}
+		if (paid && feePaise > 0) {
+			ledger.cancellationKept(id, b.uuid("customer_id"), feePaise);
+			shareWithExpert(b, feePaise);
+		}
 		log.status(id, "CANCELLED", actor);
 		audit.record(actor, "BOOKING_CANCELLED", "booking", id, "fee=" + feePaise + " refund=" + refundPaise);
+	}
+
+	/** The share is whatever was agreed when the booking was made; nothing unless configured. */
+	private void shareWithExpert(Db.Row b, int feePaise) {
+		Integer shareBp = pricing.terms(b).policy().cancellationFeeWorkerShareBp();
+		UUID expert = b.uuid("expert_id");
+		long share = expert == null || shareBp == null ? 0 : PricingEngine.share(feePaise, shareBp);
+		if (share <= 0) {
+			return;
+		}
+		db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, booking_id, occurred_on) "
+				+ "VALUES (?, 'INCENTIVE', ?, ?, ?)", expert, share, b.uuid("id"), schedule.today());
+		ledger.cancellationShared(b.uuid("id"), expert, share);
 	}
 
 	public Map<String, Object> extend(UUID customer, UUID id, BookingRequests.Extend req) {

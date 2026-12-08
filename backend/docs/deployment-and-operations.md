@@ -85,6 +85,9 @@ WAL archiving (or a managed database with point-in-time recovery), and keep copi
 
 ## Release and rollback
 
+V16 adds checks, protective triggers, indexes and one function, and changes no stored value. Each server also
+opens up to 3 connections for rate limiting, besides `DB_POOL_SIZE`.
+
 1. Take a backup. 2. Deploy the new image; Flyway migrates on start. 3. Wait for readiness. 4. Smoke test
 sign-in, catalog and a booking.
 

@@ -38,7 +38,8 @@ public class UserService {
 		return users.findByPhoneE164(phoneE164);
 	}
 
-	@Transactional
+	// A refusal must not poison the caller's transaction, which commits the failed sign-in attempt.
+	@Transactional(noRollbackFor = ApiException.class)
 	public User createCustomer(String phoneE164, String fullName, String email, Instant termsAcceptedAt) {
 		requireRegistrationOpen();
 		return users.save(User.newCustomer(phoneE164, fullName, email, termsAcceptedAt));
@@ -50,7 +51,7 @@ public class UserService {
 				.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Account not found"));
 	}
 
-	@Transactional
+	@Transactional(noRollbackFor = ApiException.class)
 	public User createAccount(String phoneE164, UserRole role, Instant termsAcceptedAt) {
 		if (role != UserRole.ADMIN) {
 			requireRegistrationOpen();

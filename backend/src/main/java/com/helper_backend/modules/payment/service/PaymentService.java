@@ -147,7 +147,7 @@ public class PaymentService {
 		}
 		if ("TOPUP".equals(p.str("purpose"))) {
 			setStatus(paymentId, "SUCCEEDED");
-			wallet.topUp(userId, amount);
+			wallet.topUp(userId, paymentId, amount);
 		} else if (!stale && "BOOKING".equals(p.str("purpose")) && "PENDING_PAYMENT".equals(booking.str("status"))) {
 			setStatus(paymentId, "SUCCEEDED");
 			db.update("UPDATE bookings SET status = 'CONFIRMED', paid_with = ?, updated_at = now() WHERE id = ?",
@@ -183,6 +183,12 @@ public class PaymentService {
 			return;
 		}
 		boolean toWallet = "WALLET".equals(payment.str("method"));
+		// The row is claimed first: a payment is refunded once, however often a provider repeats itself.
+		if (db.update("INSERT INTO refunds (user_id, booking_id, payment_id, amount_paise, destination, status) "
+				+ "VALUES (?, ?, ?, ?, ?, 'PENDING') ON CONFLICT (payment_id) DO NOTHING", payment.uuid("user_id"),
+				payment.uuid("booking_id"), payment.uuid("id"), amountPaise, toWallet ? "WALLET" : "SOURCE") == 0) {
+			return;
+		}
 		boolean done = toWallet;
 		if (toWallet) {
 			wallet.refund(payment.uuid("user_id"), amountPaise, title, payment.uuid("booking_id"));
@@ -192,10 +198,10 @@ public class PaymentService {
 				ledger.refundedToSource(payment.uuid("id"), payment.uuid("user_id"), payment.uuid("booking_id"), amountPaise);
 			}
 		}
-		db.update("INSERT INTO refunds (user_id, booking_id, payment_id, amount_paise, destination, status) "
-				+ "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (payment_id) DO NOTHING", payment.uuid("user_id"),
-				payment.uuid("booking_id"), payment.uuid("id"), amountPaise, toWallet ? "WALLET" : "SOURCE",
-				done ? "COMPLETED" : "PENDING");
+		if (done) {
+			db.update("UPDATE refunds SET status = 'COMPLETED', updated_at = now() WHERE payment_id = ?",
+					payment.uuid("id"));
+		}
 		audit.record(payment.uuid("user_id"), "REFUND", "payment", payment.uuid("id"), String.valueOf(amountPaise));
 	}
 

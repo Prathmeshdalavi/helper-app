@@ -172,6 +172,7 @@ public class EarningsService {
 		if (amount <= 0 || amount % configuration.current().get(settings.earlyPayoutStepPaise) != 0 || amount > earlyLimit(expert, hasPan(expert))) {
 			throw new ApiException(ErrorCode.INSUFFICIENT_BALANCE, "That amount is not available");
 		}
+		requireMinimum(amount);
 		UUID id = UUID.randomUUID();
 		LocalDate today = schedule.today();
 		db.update("INSERT INTO payouts (id, expert_id, amount_paise, kind, status, paid_on) "
@@ -190,6 +191,7 @@ public class EarningsService {
 				"verified".equals(experts.documents(expert).get("pan")))) {
 			throw new ApiException(ErrorCode.INSUFFICIENT_BALANCE, "That is more than is due");
 		}
+		requireMinimum(amount);
 		UUID id = UUID.randomUUID();
 		LocalDate today = schedule.today();
 		db.update("INSERT INTO payouts (id, expert_id, amount_paise, kind, status, paid_on, created_by) "
@@ -197,6 +199,13 @@ public class EarningsService {
 		db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, occurred_on, payout_id) "
 				+ "VALUES (?, 'EARLY_PAYOUT', ?, ?, ?)", expert, amount, today, id);
 		return id;
+	}
+
+	private void requireMinimum(long amount) {
+		int minimum = configuration.current().get(settings.payoutMinimumPaise);
+		if (amount < minimum) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "The smallest payout is " + Money.rupees(minimum) + " rupees");
+		}
 	}
 
 	/** What is still due this month: used for early payouts and shop orders. */

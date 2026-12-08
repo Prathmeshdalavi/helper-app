@@ -1,9 +1,9 @@
 # Module status
 
-Local results (8 December 2026, PostgreSQL 18, Windows): **166 backend tests, 0 failures**, on JDK 17
-and on JDK 21. Migrations V1 to V15 apply to an empty
+Local results (8 December 2026, PostgreSQL 18, Windows): **208 backend tests, 0 failures**, on JDK 17
+and on JDK 21. Migrations V1 to V16 apply to an empty
 database. On copies: a V12 database with readable personal data upgraded to V13 with every value encrypted
-and no rows lost, and a V2 database with accounts upgraded to V13. A copy of a V13 database upgraded to V14 with row counts and money totals unchanged. A copy of a V14 database upgraded to V15 with no row lost and money totals unchanged. 203 API operations; none removed.
+and no rows lost, and a V2 database with accounts upgraded to V13. A copy of a V13 database upgraded to V14 with row counts and money totals unchanged. A copy of a V14 database upgraded to V15 with no row lost and money totals unchanged. 204 API operations; none removed. Step 6 details: [step6-verification](../backend/docs/step6-verification.md).
 Before Step 5, the Customer app tests (61) and Worker app tests (38) passed against this backend (not rerun since); the worker's two live files
 need a fresh database and a gap of more than 60 s (admin OTP limits). Frontend code is unchanged; the only
 file changed under `shared/` is the environment variable document. Service catalogue data is identical.
@@ -33,9 +33,9 @@ API: `backend/docs/openapi.json` and the Postman collection. Rules: [business ru
 | Chat, contacts, blocking, complaints, consent | Implemented and locally tested; awaiting frontend |
 | Trusted sharing, check-ins, overdue alerts | Implemented and locally tested; awaiting frontend |
 | Masked calling | Simulation; awaiting provider and frontend |
-| Service areas | Implemented with provisional circles or drawn boundaries; apps send no coordinates; PostGIS path run in CI (V14), not locally |
+| Service areas | Implemented with provisional circles or drawn boundaries; apps send no coordinates; PostGIS path run in CI, not locally |
 | Business configuration, versioning and approval | Implemented and locally tested, with admin APIs; of 149 settings 69 are fully functional, 59 partially, 21 stored only |
-| Admin management APIs: dashboard, lists, exports, reports, accounts, pricing preview | Implemented and locally tested; awaiting dashboard; not yet run in CI |
+| Admin management APIs: dashboard, lists, exports, reports, accounts, pricing preview | Implemented and locally tested; awaiting dashboard; passed CI at 2f6a4ac (run 48031268945) |
 | Pricing engine and booking terms snapshot | Implemented and locally tested; tax rates not approved |
 | GST tax invoices, travel charges, multi-service pricing, fee beneficiaries | Blocked by unresolved requirements |
 

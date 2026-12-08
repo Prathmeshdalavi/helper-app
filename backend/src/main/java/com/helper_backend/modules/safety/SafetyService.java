@@ -10,6 +10,9 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
@@ -35,8 +38,17 @@ public class SafetyService {
 	private final Clock clock;
 	private final Crypto crypto;
 
+	private final LedgerService ledger;
+
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
 	public SafetyService(Db db, Audit audit, PricingService pricing, PaymentService payments,
-			Providers.MaskedCalling calling, Crypto crypto, Clock clock) {
+			Providers.MaskedCalling calling, Crypto crypto, Clock clock, LedgerService ledger,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
+		this.ledger = ledger;
 		this.crypto = crypto;
 		this.db = db;
 		this.audit = audit;
@@ -130,6 +142,18 @@ public class SafetyService {
 					|| db.count("SELECT count(*) FROM refunds WHERE payment_id = ?", payment.uuid("id")) > 0) {
 				throw new ApiException(ErrorCode.INVALID_STATE, "That refund is not possible for this payment");
 			}
+			if (db.count("SELECT count(*) FROM bookings WHERE id = ? AND status IN ('COMPLETED', 'CANCELLED')",
+					c.uuid("booking_id")) == 0) {
+				throw new ApiException(ErrorCode.INVALID_STATE,
+						"Refund a visit after it ends; cancel the booking to refund it now");
+			}
+			int limit = configuration.current().get(settings.refundApprovalLimitPaise);
+			if (limit > 0 && refundRupees * 100L > limit && db.count("SELECT count(*) FROM admin_accounts "
+					+ "WHERE user_id = ? AND role NOT IN ('SUPER_ADMIN', 'FINANCE')", admin) > 0) {
+				throw new ApiException(ErrorCode.FORBIDDEN,
+						"Refunds above " + limit / 100 + " rupees need a super administrator");
+			}
+			ledger.goodwill(payment.uuid("id"), payment.uuid("user_id"), c.uuid("booking_id"), refundRupees * 100L);
 			payments.refund(payment, refundRupees * 100, "Refund after a complaint");
 		}
 		db.update("UPDATE complaints SET status = ?, resolution = ?, resolved_by = ?, resolved_at = now() WHERE id = ?",

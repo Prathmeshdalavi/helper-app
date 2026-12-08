@@ -95,6 +95,7 @@ coverage test and `db/migration/afterMigrate.sql` creates spatial indexes. Witho
 same test in Java. The application never installs the extension; after installing it, run the migrations
 again (restart) so that the indexes are created.
 
+- Booking, pricing and offering work follow the same circle or outline.
 - Verified locally: the Java path only (no PostGIS on the development machine).
 - **Not verified:** the PostGIS query and indexes. The CI job with PostGIS runs them after a push.
 - Existing zone circles are `PROVISIONAL`, not approved boundaries.
@@ -115,7 +116,7 @@ again (restart) so that the indexes are created.
 
 ## Settings
 
-149 settings: 69 FULL, 59 PARTIAL, 21 FUTURE.
+149 settings: 73 FULL, 70 PARTIAL, 6 FUTURE.
 `bp` is basis points, `paise` is 1/100 of a rupee, and `-1` means "not decided". Besides the settings below
 there are 36 message templates (PARTIAL: delivery is simulated), `notifications.template.<type>.<language>`.
 
@@ -181,7 +182,7 @@ there are 36 message templates (PARTIAL: delivery is simulated), `notifications.
 | `allocation.max-daily-minutes` | 0 | global |  | FULL |  |
 | `allocation.weights` | 40,25,15,10,10 | global |  | FULL |  |
 | `allocation.travel-buffer-minutes` | 0 | global |  | FUTURE | Stored and versioned; no feature reads it yet |
-| `allocation.arrival-target-minutes` | 30 | global |  | FUTURE | Stored and versioned; no feature reads it yet |
+| `allocation.arrival-target-minutes` | 30 | global |  | PARTIAL | Late arrivals are counted on the dashboard; nothing happens automatically |
 | `cancellation.policy` | APP | global, city, zone, category, service | yes | PARTIAL | The apps print the cancellation text |
 | `cancellation.fee-paise` | 4900 | global, city, zone, category, service | yes | PARTIAL | The apps print the fee |
 | `cancellation.free-before-minutes` | 120 | global, city, zone, category, service | yes | PARTIAL | The apps print the cut-off |
@@ -194,7 +195,7 @@ there are 36 message templates (PARTIAL: delivery is simulated), `notifications.
 | `cancellation.customer-no-show-charge-bp` | 5000 | global, city, zone, category, service | yes | FULL |  |
 | `cancellation.worker-no-show-wait-minutes` | 15 | global, city, zone, category, service | yes | FULL |  |
 | `cancellation.complaint-window-hours` | 24 | global, city, zone, category, service | yes | FULL |  |
-| `cancellation.fee-worker-share-bp` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
+| `cancellation.fee-worker-share-bp` | 0 | global, city, zone, category, service | yes | FULL |  |
 | `tips.min-paise` | 1000 | global | yes | FULL |  |
 | `tips.max-paise` | 200000 | global | yes | FULL |  |
 | `tips.window-days` | 7 | global |  | FULL |  |
@@ -207,9 +208,9 @@ there are 36 message templates (PARTIAL: delivery is simulated), `notifications.
 | `payout.tds-without-pan-bp` | 2000 | global | yes | FULL |  |
 | `payout.destination-hold-hours` | 24 | global | yes | FULL |  |
 | `payout.frequency` | WEEKLY | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `payout.minimum-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `payout.refund-approval-limit-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `payout.suspicious-review-threshold-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
+| `payout.minimum-paise` | 0 | global | yes | FULL |  |
+| `payout.refund-approval-limit-paise` | 0 | global | yes | FULL |  |
+| `payout.suspicious-review-threshold-paise` | 0 | global | yes | FULL |  |
 | `worker.police-required-for-all` | true | global | yes | PARTIAL | The worker app demands a police certificate from everyone |
 | `worker.min-references` | 2 | global | yes | FULL |  |
 | `worker.document-valid-days` | 365 | global | yes | FULL |  |
@@ -221,16 +222,16 @@ there are 36 message templates (PARTIAL: delivery is simulated), `notifications.
 | `visit.completion-code-required` | false | global | yes | PARTIAL | The worker app never sends a completion code |
 | `safety.overdue-after-minutes` | 30 | global | yes | PARTIAL | Alerts are recorded; message delivery is simulated |
 | `safety.check-in-interval-minutes` | 60 | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `safety.emergency-contact` | (empty) | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `safety.rating-review-threshold-tenths` | 35 | global |  | FUTURE | Stored and versioned; no feature reads it yet |
-| `safety.escalation-hours` | 24 | global |  | FUTURE | Stored and versioned; no feature reads it yet |
+| `safety.emergency-contact` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
+| `safety.rating-review-threshold-tenths` | 35 | global |  | PARTIAL | Experts below it are counted on the dashboard; nothing happens automatically |
+| `safety.escalation-hours` | 24 | global |  | PARTIAL | Older open cases are counted on the dashboard; nothing happens automatically |
 | `notifications.reminder-before-minutes` | 30 | global |  | FULL |  |
-| `notifications.document-expiry-reminder-days` | 30 | global |  | FUTURE | Stored and versioned; no feature reads it yet |
+| `notifications.document-expiry-reminder-days` | 30 | global |  | PARTIAL | Documents expiring in this time are counted on the dashboard; no reminder is sent; nothing happens automatically |
 | `zones.require-coordinates` | false | global | yes | PARTIAL | The address form sends no coordinates, so every app booking would be refused |
 | `app.registration-enabled` | true | global | yes | FULL |  |
-| `app.min-customer-version` | (empty) | global |  | FUTURE | Stored and versioned; no feature reads it yet |
-| `app.min-worker-version` | (empty) | global |  | FUTURE | Stored and versioned; no feature reads it yet |
-| `app.update-mandatory` | false | global |  | FUTURE | Stored and versioned; no feature reads it yet |
-| `app.terms-version` | (empty) | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `app.privacy-version` | (empty) | global | yes | FUTURE | Stored and versioned; no feature reads it yet |
-| `app.feature-flags` | (empty) | global |  | FUTURE | Stored and versioned; no feature reads it yet |
+| `app.min-customer-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
+| `app.min-worker-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
+| `app.update-mandatory` | false | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
+| `app.terms-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
+| `app.privacy-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |
+| `app.feature-flags` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet |

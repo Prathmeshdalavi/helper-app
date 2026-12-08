@@ -891,6 +891,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
               }
             ],
             "url": "{{baseUrl}}/admin/experts/{{{expertId}}}/earnings",
@@ -1071,6 +1075,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
               }
             ],
             "url": "{{baseUrl}}/admin/experts/{{{expertId}}}/payouts",
@@ -3241,6 +3249,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
               }
             ],
             "url": "{{baseUrl}}/admin/experts/{{id}}/payouts",
@@ -3262,6 +3274,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
               }
             ],
             "url": "{{baseUrl}}/admin/experts/{{id}}/earnings",
@@ -4448,6 +4464,22 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"role\": \"FINANCE\",\n  \"active\": true\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "App configuration (public)",
+      "item": [
+        {
+          "name": "GET /app/config",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/app/config",
+            "auth": {
+              "type": "noauth"
             }
           }
         }

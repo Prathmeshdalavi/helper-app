@@ -69,6 +69,41 @@ public class LedgerService {
 				new Line("WORKER_PAYABLE", expert, 0, paise)));
 	}
 
+	/** The part of a cancelled booking the platform keeps: it stops being the customer's money. */
+	public void cancellationKept(UUID bookingId, UUID customer, long paise) {
+		post("CANCELLATION", "cancel:" + bookingId, bookingId, List.of(
+				new Line("CUSTOMER_FUNDS", customer, paise, 0),
+				new Line("PLATFORM_REVENUE", null, 0, paise)));
+	}
+
+	/** The platform gives money back after it was earned: its revenue funds the refund. */
+	public void goodwill(UUID paymentId, UUID customer, UUID bookingId, long paise) {
+		post("GOODWILL", "goodwill:" + paymentId, bookingId, List.of(
+				new Line("PLATFORM_REVENUE", null, paise, 0),
+				new Line("CUSTOMER_FUNDS", customer, 0, paise)));
+	}
+
+	/** A wallet bonus is the platform's money becoming spendable by the customer. */
+	public void bonusGranted(UUID paymentId, UUID customer, long paise) {
+		post("WALLET_BONUS", "bonus:" + paymentId, null, List.of(
+				new Line("PLATFORM_REVENUE", null, paise, 0),
+				new Line("CUSTOMER_FUNDS", customer, 0, paise)));
+	}
+
+	/** An earning entry that is not a visit or a tip: an incentive, cash already held, or a product bought. */
+	public void adjusted(UUID earningEntry, UUID expert, long paise, boolean owedToExpert) {
+		post("ADJUSTMENT", "earning:" + earningEntry, null, owedToExpert
+				? List.of(new Line("WORKER_ADJUSTMENTS", expert, paise, 0), new Line("WORKER_PAYABLE", expert, 0, paise))
+				: List.of(new Line("WORKER_PAYABLE", expert, paise, 0), new Line("WORKER_ADJUSTMENTS", expert, 0, paise)));
+	}
+
+	/** The expert's part of a cancellation fee the platform kept. */
+	public void cancellationShared(UUID bookingId, UUID expert, long paise) {
+		post("CANCELLATION_SHARE", "cancel-share:" + bookingId, bookingId, List.of(
+				new Line("PLATFORM_REVENUE", null, paise, 0),
+				new Line("WORKER_PAYABLE", expert, 0, paise)));
+	}
+
 	public void payoutPaid(UUID payoutId, UUID expert, long paise) {
 		post("PAYOUT", "payout:" + payoutId, null, List.of(
 				new Line("WORKER_PAYABLE", expert, paise, 0),

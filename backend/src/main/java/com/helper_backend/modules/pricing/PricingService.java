@@ -224,7 +224,7 @@ public class PricingService {
 				c.get(settings.customerNoShowWaitMinutes, w), c.get(settings.customerNoShowBp, w),
 				c.get(settings.workerNoShowWaitMinutes, w), c.get(settings.rescheduleLimit, w),
 				c.get(settings.complaintWindowHours, w), c.get(settings.maxExtraMinutes, w),
-				c.get(settings.completionCodeRequired, w));
+				c.get(settings.completionCodeRequired, w), c.get(settings.cancellationFeeWorkerShareBp, w));
 	}
 
 	private static int or(Integer override, int frozen) {

@@ -7,19 +7,27 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
 
+import javax.sql.DataSource;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.util.Hashes;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+
+import jakarta.annotation.PreDestroy;
 
 /**
  * Fixed-window limiter backed by PostgreSQL (one atomic upsert per hit), so it is
- * correct across several app instances without extra infrastructure. Runs in its own
- * transaction so a rejected request still counts even if the caller rolls back.
+ * correct across several app instances without extra infrastructure. Each hit commits at
+ * once, so a rejected request still counts even if the caller rolls back.
+ *
+ * <p>It has a small connection pool of its own. Callers usually hold a transaction, and taking
+ * a second connection from the same pool let a burst of requests hold every connection while
+ * each waited for one more, which failed all of them.
  */
 @Service
 public class RateLimiter {
@@ -31,13 +39,26 @@ public class RateLimiter {
 	private final JdbcTemplate jdbc;
 	private final Clock clock;
 
-	public RateLimiter(JdbcTemplate jdbc, Clock clock) {
-		this.jdbc = jdbc;
+	private final HikariDataSource own;
+
+	public RateLimiter(DataSource main, Clock clock) throws java.sql.SQLException {
+		HikariConfig config = new HikariConfig();
+		main.unwrap(HikariDataSource.class).copyStateTo(config);
+		config.setPoolName("rate-limit");
+		config.setMaximumPoolSize(3);
+		config.setMinimumIdle(1);
+		config.setAutoCommit(true);
+		this.own = new HikariDataSource(config);
+		this.jdbc = new JdbcTemplate(own);
 		this.clock = clock;
 	}
 
+	@PreDestroy
+	void close() {
+		own.close();
+	}
+
 	/** Counts one hit for (scope, identifier); throws 429 once {@code limit} is exceeded. */
-	@Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = ApiException.class)
 	public void hit(String scope, String identifier, int limit, Duration window) {
 		Instant now = clock.instant();
 		long windowSeconds = window.toSeconds();

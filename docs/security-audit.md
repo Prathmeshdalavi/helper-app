@@ -32,6 +32,11 @@
 - Single-person actions remain: coupons, zones, complaint refunds. A super administrator could create a second
   login and approve their own change once the 24 hour hold has passed.
 
+Step 6 added a test of every admin address against all seven roles, no token, customer and worker; expired,
+forged and ended sessions; the second factor and lock-out; SQL injection on the lists; bad request bodies;
+and one customer or worker trying another's records. See
+[step6-verification](../backend/docs/step6-verification.md).
+
 ## Dependency check
 | Where | Result |
 |---|---|

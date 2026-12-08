@@ -64,6 +64,7 @@ public class ZoneService {
 		if (latitude == null || longitude == null) {
 			return Optional.empty();
 		}
+		requirePoint(latitude, longitude);
 		List<Db.Row> rows;
 		if (usesPostgis()) {
 			rows = db.rows(COVERING, longitude, latitude, longitude, latitude, longitude, latitude);
@@ -83,6 +84,7 @@ public class ZoneService {
 	/** With no active zone at all, nothing is restricted. */
 	@Transactional(readOnly = true)
 	public boolean serviceable(double latitude, double longitude) {
+		requirePoint(latitude, longitude);
 		return db.count("SELECT count(*) FROM service_zones WHERE active") == 0
 				|| zoneAt(latitude, longitude).isPresent();
 	}
@@ -124,6 +126,7 @@ public class ZoneService {
 		if (geojson != null) {
 			requirePolygon(geojson);
 			// A self-crossing outline would make the spatial queries unreliable for every address.
+			requireSimpleRings(geojson);
 			if (usesPostgis() && db.count("SELECT count(*) WHERE ST_IsValid(ST_GeomFromGeoJSON(?))", geojson) == 0) {
 				throw badBoundary("The outline must not cross itself");
 			}
@@ -165,6 +168,39 @@ public class ZoneService {
 		if (!valid) {
 			throw badBoundary("A closed GeoJSON Polygon with [longitude, latitude] points");
 		}
+	}
+
+	private static void requirePoint(double latitude, double longitude) {
+		// Written this way round so that NaN is refused too.
+		if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180)) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
+					Map.of("latitude", "Latitude -90 to 90 and longitude -180 to 180"));
+		}
+	}
+
+	/** No two edges of a ring may cross, with or without PostGIS. */
+	private void requireSimpleRings(String geojson) {
+		for (JsonNode ring : json.readTree(geojson).path("coordinates")) {
+			int edges = ring.size() - 1;
+			for (int i = 0; i < edges; i++) {
+				for (int j = i + 2; j < edges; j++) {
+					if (crosses(ring.get(i), ring.get(i + 1), ring.get(j), ring.get(j + 1))) {
+						throw badBoundary("The outline must not cross itself");
+					}
+				}
+			}
+		}
+	}
+
+	private static boolean crosses(JsonNode a, JsonNode b, JsonNode c, JsonNode d) {
+		return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+	}
+
+	private static double side(JsonNode from, JsonNode to, JsonNode point) {
+		double x = from.get(0).asDouble();
+		double y = from.get(1).asDouble();
+		return Math.signum((to.get(0).asDouble() - x) * (point.get(1).asDouble() - y)
+				- (to.get(1).asDouble() - y) * (point.get(0).asDouble() - x));
 	}
 
 	private static ApiException badBoundary(String message) {

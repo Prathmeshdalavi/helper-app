@@ -179,6 +179,21 @@ public class SettingCatalog {
 	public final Setting<Integer> reminderBeforeMinutes;
 	public final Setting<Boolean> requireCoordinates;
 	public final Setting<Boolean> registrationEnabled;
+	public final Setting<Integer> arrivalTargetMinutes;
+	public final Setting<Integer> cancellationFeeWorkerShareBp;
+	public final Setting<Integer> payoutMinimumPaise;
+	public final Setting<Integer> refundApprovalLimitPaise;
+	public final Setting<Integer> payoutReviewPaise;
+	public final Setting<Integer> ratingReviewTenths;
+	public final Setting<Integer> escalationHours;
+	public final Setting<Integer> documentExpiryReminderDays;
+	public final Setting<String> emergencyContact;
+	public final Setting<String> minCustomerVersion;
+	public final Setting<String> minWorkerVersion;
+	public final Setting<Boolean> updateMandatory;
+	public final Setting<String> termsVersion;
+	public final Setting<String> privacyVersion;
+	public final Setting<String> featureFlags;
 
 	public SettingCatalog(PlatformProperties platform, RulesProperties rules, VisitProperties visit) {
 		PlatformProperties.Booking b = platform.booking();
@@ -271,7 +286,8 @@ public class SettingCatalog {
 		weights = define("allocation.weights", SettingCatalog::weightsOf, new Weights(40, 25, 15, 10, 10))
 				.rule("list", "five percentages totalling 100: eta,distance,rating,experience,fairness");
 		number("allocation.travel-buffer-minutes", 0, 0, 240).storedOnly();
-		number("allocation.arrival-target-minutes", 30, 5, 240).storedOnly();
+		arrivalTargetMinutes = number("allocation.arrival-target-minutes", 30, 5, 240)
+				.partial("Late arrivals are counted on the dashboard; nothing happens automatically");
 
 		cancellationPolicy = choice("cancellation.policy", RulesProperties.CancellationPolicy.class,
 				rules.cancellationPolicy()).scoped(PRICE).sensitive().appImpact("The apps print the cancellation text");
@@ -299,7 +315,7 @@ public class SettingCatalog {
 		// Never shorter than a day: customers must keep time to complain.
 		complaintWindowHours = number("cancellation.complaint-window-hours", (int) rules.complaintWindow().toHours(),
 				24, 720).scoped(PRICE).sensitive();
-		number("cancellation.fee-worker-share-bp", 0, 0, 10_000).storedOnly().sensitive();
+		cancellationFeeWorkerShareBp = number("cancellation.fee-worker-share-bp", 0, 0, 10_000).scoped(PRICE).sensitive();
 
 		tipMinPaise = number("tips.min-paise", visit.tipMinPaise(), 100, MAX_PAISE).sensitive();
 		tipMaxPaise = number("tips.max-paise", visit.tipMaxPaise(), 100, MAX_PAISE).sensitive();
@@ -321,9 +337,9 @@ public class SettingCatalog {
 		define("payout.frequency", raw -> matching(raw, "DAILY|WEEKLY|FORTNIGHTLY|MONTHLY"), "WEEKLY")
 				.rule("choice", "DAILY, WEEKLY, FORTNIGHTLY, MONTHLY").storedOnly()
 				.sensitive();
-		number("payout.minimum-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
-		number("payout.refund-approval-limit-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
-		number("payout.suspicious-review-threshold-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
+		payoutMinimumPaise = number("payout.minimum-paise", 0, 0, MAX_PAISE).sensitive();
+		refundApprovalLimitPaise = number("payout.refund-approval-limit-paise", 0, 0, MAX_PAISE).sensitive();
+		payoutReviewPaise = number("payout.suspicious-review-threshold-paise", 0, 0, MAX_PAISE).sensitive();
 
 		policeRequiredForAll = flag("worker.police-required-for-all", true).sensitive()
 				.appImpact("The worker app demands a police certificate from everyone");
@@ -346,25 +362,29 @@ public class SettingCatalog {
 		overdueAfterMinutes = number("safety.overdue-after-minutes", (int) visit.overdueAfter().toMinutes(), 5, 120)
 				.sensitive().partial("Alerts are recorded; message delivery is simulated");
 		number("safety.check-in-interval-minutes", 60, 15, 240).storedOnly().sensitive();
-		text("safety.emergency-contact", 80).storedOnly().sensitive();
-		number("safety.rating-review-threshold-tenths", 35, 10, 50).storedOnly();
-		number("safety.escalation-hours", 24, 1, 240).storedOnly();
+		emergencyContact = text("safety.emergency-contact", 80).sensitive()
+				.partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+		ratingReviewTenths = number("safety.rating-review-threshold-tenths", 35, 10, 50)
+				.partial("Experts below it are counted on the dashboard; nothing happens automatically");
+		escalationHours = number("safety.escalation-hours", 24, 1, 240)
+				.partial("Older open cases are counted on the dashboard; nothing happens automatically");
 
 		reminderBeforeMinutes = number("notifications.reminder-before-minutes",
 				(int) visit.reminderBefore().toMinutes(), 5, 1440);
 		NotificationTemplates.defaults().forEach((key, value) -> define(key, raw -> bounded(raw, 300), value)
 				.rule("text", "1 to 300 characters").partial("Message delivery is simulated until a provider is connected"));
-		number("notifications.document-expiry-reminder-days", 30, 1, 90).storedOnly();
+		documentExpiryReminderDays = number("notifications.document-expiry-reminder-days", 30, 1, 90)
+				.partial("Documents expiring in this time are counted on the dashboard; no reminder is sent; nothing happens automatically");
 
 		requireCoordinates = flag("zones.require-coordinates", false).sensitive()
 				.appImpact("The address form sends no coordinates, so every app booking would be refused");
 		registrationEnabled = flag("app.registration-enabled", true).sensitive();
-		text("app.min-customer-version", 20).storedOnly();
-		text("app.min-worker-version", 20).storedOnly();
-		flag("app.update-mandatory", false).storedOnly();
-		text("app.terms-version", 20).storedOnly().sensitive();
-		text("app.privacy-version", 20).storedOnly().sensitive();
-		text("app.feature-flags", 500).storedOnly();
+		minCustomerVersion = text("app.min-customer-version", 20).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+		minWorkerVersion = text("app.min-worker-version", 20).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+		updateMandatory = flag("app.update-mandatory", false).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+		termsVersion = text("app.terms-version", 20).sensitive().partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+		privacyVersion = text("app.privacy-version", 20).sensitive().partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+		featureFlags = text("app.feature-flags", 500).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
 	}
 
 	public Collection<Setting<?>> all() {

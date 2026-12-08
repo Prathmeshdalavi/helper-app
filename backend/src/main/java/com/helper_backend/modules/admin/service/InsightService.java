@@ -1,6 +1,7 @@
 package com.helper_backend.modules.admin.service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -13,6 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
@@ -29,8 +33,13 @@ public class InsightService {
 	private final Db db;
 	private final ExpertService experts;
 	private final Clock clock;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
 
-	public InsightService(Db db, ExpertService experts, Clock clock) {
+	public InsightService(Db db, ExpertService experts, Clock clock, ConfigurationService configuration,
+			SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.db = db;
 		this.experts = experts;
 		this.clock = clock;
@@ -69,6 +78,23 @@ public class InsightService {
 		now.put("openSafetyEvents", db.count("SELECT count(*) FROM safety_events WHERE resolved_at IS NULL"));
 		now.put("openIncidents", db.count("SELECT count(*) FROM booking_incidents WHERE resolved_at IS NULL"));
 		now.put("waitingForExpert", db.count("SELECT count(*) FROM bookings WHERE status = 'CONFIRMED'"));
+		ConfigSnapshot config = configuration.current();
+		Instant moment = clock.instant();
+		Instant escalated = moment.minusSeconds(3600L * config.get(settings.escalationHours));
+		now.put("complaintsPastEscalation", db.count("SELECT count(*) FROM complaints WHERE status = 'OPEN' "
+				+ "AND created_at < ?", escalated));
+		now.put("safetyEventsPastEscalation", db.count("SELECT count(*) FROM safety_events WHERE resolved_at IS NULL "
+				+ "AND created_at < ?", escalated));
+		now.put("lateArrivals", db.count("SELECT count(*) FROM bookings WHERE status = 'ASSIGNED' "
+				+ "AND greatest(assigned_at, start_at) < ?",
+				moment.minusSeconds(60L * config.get(settings.arrivalTargetMinutes))));
+		now.put("workersBelowRating", db.count("SELECT count(*) FROM (SELECT b.expert_id FROM booking_ratings r "
+				+ "JOIN bookings b ON b.id = r.booking_id GROUP BY b.expert_id HAVING avg(r.stars) * 10 < ?) low",
+				config.get(settings.ratingReviewTenths)));
+		Instant reviewedFrom = moment.minus(Duration.ofDays(config.get(settings.documentValidDays)));
+		now.put("documentsExpiringSoon", db.count("SELECT count(*) FROM kyc_documents WHERE status = 'verified' "
+				+ "AND reviewed_at > ? AND reviewed_at <= ?", reviewedFrom,
+				reviewedFrom.plus(Duration.ofDays(config.get(settings.documentExpiryReminderDays)))));
 		out.put("now", now);
 		out.put("daily", db.json("SELECT " + DAY.formatted("created_at") + " AS \"day\", count(*) AS \"bookings\", "
 				+ "count(*) FILTER (WHERE status = 'COMPLETED') AS \"completed\", "

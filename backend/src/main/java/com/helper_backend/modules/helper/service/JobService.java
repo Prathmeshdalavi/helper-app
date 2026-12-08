@@ -116,12 +116,15 @@ public class JobService {
 				                 power(sin(radians(b.latitude - me.latitude) / 2), 2) + cos(radians(me.latitude))
 				                 * cos(radians(b.latitude)) * power(sin(radians(b.longitude - me.longitude) / 2), 2))))
 				               > CASE WHEN b.updated_at > ? THEN ?::int ELSE ?::int END))
-				   AND (b.latitude IS NULL OR NOT EXISTS (SELECT 1 FROM expert_zones z WHERE z.expert_id = ?)
+				   AND (b.latitude IS NULL OR b.longitude IS NULL
+				        OR NOT EXISTS (SELECT 1 FROM expert_zones z WHERE z.expert_id = ?)
 				        OR EXISTS (SELECT 1 FROM expert_zones z JOIN service_zones s ON s.id = z.zone_id AND s.active
-				                    WHERE z.expert_id = ? AND 12742 * asin(least(1, sqrt(
+				                    WHERE z.expert_id = ? AND CASE WHEN s.boundary_geojson IS NOT NULL
+				                          THEN zone_outline_covers(s.boundary_geojson, b.latitude, b.longitude)
+				                          ELSE 12742 * asin(least(1, sqrt(
 				                          power(sin(radians(b.latitude - s.latitude) / 2), 2) + cos(radians(s.latitude))
 				                          * cos(radians(b.latitude)) * power(sin(radians(b.longitude - s.longitude) / 2), 2))))
-				                          <= s.radius_km))
+				                          <= s.radius_km END))
 				 ORDER BY (b.preferred_expert_id = ?) DESC NULLS LAST, b.start_at
 				 LIMIT 1 FOR SHARE OF b SKIP LOCKED
 				""", now.plusSeconds(60L * config.get(settings.dispatchLeadMinutes)), expert,

@@ -4,9 +4,9 @@
 
 | Item | Result |
 |---|---|
-| API operations | 203 (OpenAPI export) |
-| Database | 15 Flyway migrations, 76 application tables |
-| Backend tests (PostgreSQL 18, JDK 17 and 21) | 166 run, 0 failures, 0 errors, 0 skipped |
+| API operations | 204 (OpenAPI export) |
+| Database | 16 Flyway migrations, 76 application tables |
+| Backend tests (PostgreSQL 18, JDK 17 and 21) | 208 run, 0 failures, 0 errors (Step 6, local; not yet run in CI) |
 | App integration | both apps are connected for their existing screens; features added in V11 and V12 have no screens |
 
 Current classification by module: [module status](../../docs/module-status.md). The screen table below was
@@ -22,6 +22,8 @@ written before the apps were connected: read its last column ("Waiting for front
 - Backup script and restore into a new database; restore refuses an existing one.
 - Run script against a database owned by a non-superuser.
 
+Step 6 results, defects and open items: [step6-verification](step6-verification.md).
+
 ## Checked by GitHub Actions
 
 Results are in the job summary of each `backend` workflow run.
@@ -36,14 +38,15 @@ Every job runs all tests (and fails if one is skipped or not found), publishes t
 scans dependencies, builds the image, runs it in production mode and checks health, the database connection,
 all Flyway migrations and a restart.
 
-**PostGIS:** in run 48027315381 (commit 468104f, V14) all three jobs passed with 155 tests each, and the
-PostGIS job ran the application's PostGIS zone path. The V15 admin changes have not run in CI yet.
+**PostGIS:** in run 48031268945 (commit 2f6a4ac, V15) all three jobs passed with 166 tests each, 15 migrations, and the
+PostGIS job ran the application's PostGIS zone path.
 
 ## Not verified
 
 - Docker image and `docker compose` on the development machine (no Docker daemon there). CI covers the image, not compose.
 - PostgreSQL 16 and 17 locally (local tests ran on 18); CI covers 16 and 17.
-- Any real SMS, payment, payout, maps or push integration; penetration testing; write or large-data load.
+- Any real SMS, payment, payout, maps or push integration; penetration testing; load on a deployed environment.
+- V16 and the Step 6 tests on PostgreSQL 16, 17 and PostGIS (needs a push).
 - The apps on a physical phone against the V13 backend.
 
 ## Screen by screen

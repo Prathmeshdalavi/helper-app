@@ -163,14 +163,14 @@ class PaymentsAndFeaturesIntegrationTest extends IntegrationTestSupport {
 		get("/experts/me/overtime", expert).ok();
 
 		post("/experts/me/shop/orders", expert, "{\"itemId\":\"kit\"}").fails(409, "INSUFFICIENT_BALANCE");
-		post("/admin/experts/" + expert.id() + "/earnings", admin, "{\"type\":\"INCENTIVE\",\"amount\":1000}").ok();
+		money("/admin/experts/" + expert.id() + "/earnings", admin, "{\"type\":\"INCENTIVE\",\"amount\":1000}").ok();
 		post("/experts/me/shop/orders", expert, "{\"itemId\":\"tunic\"}").fails(409, "INVALID_STATE");
 		post("/experts/me/shop/orders", expert, "{\"itemId\":\"kit\"}").ok();
 		post("/experts/me/shop/orders", expert, "{\"itemId\":\"kit\"}").fails(409, "CONFLICT");
 		assertThat(get("/experts/me/earnings", expert).number("$.data.month.productCost")).isEqualTo(70);
-		post("/admin/experts/" + expert.id() + "/payouts", admin, "{\"amount\":100000}")
+		money("/admin/experts/" + expert.id() + "/payouts", admin, "{\"amount\":100000}")
 				.fails(409, "INSUFFICIENT_BALANCE");
-		post("/admin/experts/" + expert.id() + "/payouts", admin, "{\"amount\":100}").ok();
+		money("/admin/experts/" + expert.id() + "/payouts", admin, "{\"amount\":100}").ok();
 		get("/admin/payouts", admin).ok();
 
 		for (int i = 0; i < 5; i++) {

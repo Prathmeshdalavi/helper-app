@@ -99,7 +99,7 @@ class WorkflowIntegrationTest extends IntegrationTestSupport {
 		assertThat(jdbc.queryForObject("select secret from payout_accounts where expert_id = ?", String.class,
 				expert.id())).doesNotContain("meena");
 
-		post("/admin/experts/" + expert.id() + "/earnings", admin, "{\"type\":\"INCENTIVE\",\"amount\":10000}").ok();
+		money("/admin/experts/" + expert.id() + "/earnings", admin, "{\"type\":\"INCENTIVE\",\"amount\":10000}").ok();
 		Reply summary = get("/experts/me/earnings", expert).ok();
 		assertThat(summary.number("$.data.month.tax")).isEqualTo(2000); // no PAN: 20%
 		int limit = (int) summary.number("$.data.earlyLimit");

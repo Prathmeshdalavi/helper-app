@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
@@ -51,9 +52,12 @@ public class ExpertLifeService {
 	private final ConfigurationService configuration;
 	private final SettingCatalog settings;
 
+	private final LedgerService ledger;
+
 	public ExpertLifeService(Db db, ExpertService experts, EarningsService earnings, ScheduleRules schedule,
 			BookingLog bookingLog, RateLimiter limiter, Audit audit, Crypto crypto,
-			ConfigurationService configuration, SettingCatalog settings) {
+			ConfigurationService configuration, SettingCatalog settings, LedgerService ledger) {
+		this.ledger = ledger;
 		this.configuration = configuration;
 		this.settings = settings;
 		this.crypto = crypto;
@@ -279,8 +283,10 @@ public class ExpertLifeService {
 				expert, itemId, item.num("price_paise")) == 0) {
 			throw new ApiException(ErrorCode.CONFLICT, "You already ordered this");
 		}
-		db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, occurred_on) VALUES (?, 'PRODUCT_COST', ?, ?)",
-				expert, item.num("price_paise"), schedule.today());
+		UUID entry = UUID.randomUUID();
+		db.update("INSERT INTO earning_entries (id, expert_id, type, amount_paise, occurred_on) "
+				+ "VALUES (?, ?, 'PRODUCT_COST', ?, ?)", entry, expert, item.num("price_paise"), schedule.today());
+		ledger.adjusted(entry, expert, item.num("price_paise"), false);
 		audit.record(expert, "SHOP_ORDER", "shop_item", itemId, null);
 		return shop(expert);
 	}
