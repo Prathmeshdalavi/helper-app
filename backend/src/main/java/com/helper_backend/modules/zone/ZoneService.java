@@ -2,6 +2,7 @@ package com.helper_backend.modules.zone;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -13,33 +14,85 @@ import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.config.Geo;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
 /**
- * Operational areas as circles. Mumbai, Navi Mumbai and Thane are seeded with provisional circles that
- * operations can refine. Addresses without coordinates cannot be checked and are accepted.
+ * Operational areas: a circle, or a drawn GeoJSON polygon when one has been entered. With PostGIS
+ * installed the database answers coverage with its spatial indexes; without it the same question is
+ * answered here. Seeded circles are provisional approximations, not approved boundaries. Addresses
+ * without coordinates cannot be checked and are accepted unless configuration says otherwise.
  */
 @Service
 @Transactional
 public class ZoneService {
 
+	public record Zone(UUID id, String city, double latitude, double longitude) {
+	}
+
+	private static final String POINT = "ST_SetSRID(ST_MakePoint(?::float8, ?::float8), 4326)::geography";
+	private static final String CENTRE = "((ST_SetSRID(ST_MakePoint(longitude, latitude), 4326))::geography)";
+	/** The fixed 50 km is the largest radius allowed; it lets the index narrow the rows first. */
+	private static final String COVERING = "SELECT id, city, latitude, longitude FROM service_zones WHERE active AND ("
+			+ "(boundary_geojson IS NOT NULL AND ST_Covers("
+			+ "((ST_SetSRID(ST_GeomFromGeoJSON(boundary_geojson), 4326))::geography), " + POINT + ")) OR "
+			+ "(boundary_geojson IS NULL AND ST_DWithin(" + CENTRE + ", " + POINT + ", 50000, false) AND ST_DWithin("
+			+ CENTRE + ", " + POINT + ", radius_km * 1000, false))) ORDER BY radius_km, name";
+
 	private final Db db;
 	private final Audit audit;
+	private final ObjectMapper json;
+	private volatile Boolean postgis;
 
-	public ZoneService(Db db, Audit audit) {
+	public ZoneService(Db db, Audit audit, ObjectMapper json) {
 		this.db = db;
 		this.audit = audit;
+		this.json = json;
 	}
 
 	@Transactional(readOnly = true)
-	public boolean serviceable(double latitude, double longitude) {
-		var zones = db.rows("SELECT latitude, longitude, radius_km FROM service_zones WHERE active");
-		return zones.isEmpty() || zones.stream().anyMatch(z -> Geo.distanceKm(latitude, longitude, z.dbl("latitude"),
-				z.dbl("longitude")) <= z.dbl("radius_km"));
+	public boolean usesPostgis() {
+		if (postgis == null) {
+			postgis = db.count("SELECT count(*) FROM pg_extension WHERE extname = 'postgis'") > 0;
+		}
+		return postgis;
 	}
 
-	public void requireServiceable(UUID bookingId) {
-		Db.Row b = db.require("Booking", "SELECT latitude, longitude FROM bookings WHERE id = ?", bookingId);
-		if (b.dbl("latitude") != null && b.dbl("longitude") != null
-				&& !serviceable(b.dbl("latitude"), b.dbl("longitude"))) {
+	/** The smallest active zone covering a point, so a locality wins over the city around it. */
+	@Transactional(readOnly = true)
+	public Optional<Zone> zoneAt(Double latitude, Double longitude) {
+		if (latitude == null || longitude == null) {
+			return Optional.empty();
+		}
+		List<Db.Row> rows;
+		if (usesPostgis()) {
+			rows = db.rows(COVERING, longitude, latitude, longitude, latitude, longitude, latitude);
+		} else {
+			rows = db.rows("SELECT id, city, latitude, longitude, radius_km, boundary_geojson FROM service_zones "
+					+ "WHERE active ORDER BY radius_km, name").stream()
+					.filter(z -> z.str("boundary_geojson") == null
+							? Geo.distanceKm(latitude, longitude, z.dbl("latitude"), z.dbl("longitude")) <= z
+									.dbl("radius_km")
+							: inside(z.str("boundary_geojson"), latitude, longitude))
+					.toList();
+		}
+		return rows.stream().findFirst()
+				.map(z -> new Zone(z.uuid("id"), z.str("city"), z.dbl("latitude"), z.dbl("longitude")));
+	}
+
+	/** With no active zone at all, nothing is restricted. */
+	@Transactional(readOnly = true)
+	public boolean serviceable(double latitude, double longitude) {
+		return db.count("SELECT count(*) FROM service_zones WHERE active") == 0
+				|| zoneAt(latitude, longitude).isPresent();
+	}
+
+	public void requireServiceable(Double latitude, Double longitude, boolean coordinatesRequired) {
+		if (latitude == null || longitude == null) {
+			if (coordinatesRequired) {
+				throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "Pin this address on the map to book");
+			}
+		} else if (!serviceable(latitude, longitude)) {
 			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "We do not serve this address yet");
 		}
 	}
@@ -65,11 +118,66 @@ public class ZoneService {
 		audit.record(admin, "ZONE_SAVED", "zone", name, city);
 	}
 
+	/** @param geojson a GeoJSON Polygon, or null to go back to the circle */
+	public void boundary(UUID admin, UUID zone, String geojson, boolean approved) {
+		if (geojson != null) {
+			requirePolygon(geojson);
+		}
+		if (db.update("UPDATE service_zones SET boundary_geojson = ?, boundary_status = ? WHERE id = ?", geojson,
+				approved ? "APPROVED" : "PROVISIONAL", zone) == 0) {
+			throw new ApiException(ErrorCode.NOT_FOUND, "Zone not found");
+		}
+		audit.record(admin, "ZONE_BOUNDARY_SET", "zone", zone, approved ? "APPROVED" : "PROVISIONAL");
+	}
+
 	/** Replaces the zones an expert works in. */
 	public void assign(UUID admin, UUID expert, List<UUID> zones) {
 		db.require("Expert", "SELECT user_id FROM experts WHERE user_id = ? FOR UPDATE", expert);
 		db.update("DELETE FROM expert_zones WHERE expert_id = ?", expert);
 		zones.forEach(zone -> db.update("INSERT INTO expert_zones (expert_id, zone_id) VALUES (?, ?)", expert, zone));
 		audit.record(admin, "EXPERT_ZONES_SET", "expert", expert, String.valueOf(zones.size()));
+	}
+
+	private void requirePolygon(String geojson) {
+		boolean valid;
+		try {
+			JsonNode root = json.readTree(geojson);
+			JsonNode rings = root.path("coordinates");
+			valid = "Polygon".equals(root.path("type").asString("")) && rings.isArray() && rings.size() > 0
+					&& geojson.length() <= 100_000;
+			for (int r = 0; valid && r < rings.size(); r++) {
+				JsonNode ring = rings.get(r);
+				valid = ring.size() >= 4 && ring.get(0).equals(ring.get(ring.size() - 1));
+				for (int i = 0; valid && i < ring.size(); i++) {
+					JsonNode p = ring.get(i);
+					valid = p.size() == 2 && p.get(0).isNumber() && p.get(1).isNumber()
+							&& Math.abs(p.get(0).asDouble()) <= 180 && Math.abs(p.get(1).asDouble()) <= 90;
+				}
+			}
+		} catch (RuntimeException e) {
+			valid = false;
+		}
+		if (!valid) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
+					Map.of("boundary", "A closed GeoJSON Polygon with [longitude, latitude] points"));
+		}
+	}
+
+	/** Even-odd ray casting over every ring, so holes are excluded. */
+	private boolean inside(String geojson, double latitude, double longitude) {
+		boolean inside = false;
+		for (JsonNode ring : json.readTree(geojson).path("coordinates")) {
+			for (int i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+				double xi = ring.get(i).get(0).asDouble();
+				double yi = ring.get(i).get(1).asDouble();
+				double xj = ring.get(j).get(0).asDouble();
+				double yj = ring.get(j).get(1).asDouble();
+				if ((yi > latitude) != (yj > latitude)
+						&& longitude < (xj - xi) * (latitude - yi) / (yj - yi) + xi) {
+					inside = !inside;
+				}
+			}
+		}
+		return inside;
 	}
 }

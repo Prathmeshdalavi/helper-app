@@ -19,12 +19,15 @@ import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.provider.Providers;
-import com.helper_backend.config.RulesProperties;
 import com.helper_backend.common.security.Crypto;
 import com.helper_backend.common.util.Money;
 import com.helper_backend.modules.booking.service.ScheduleRules;
 import com.helper_backend.modules.helper.domain.ExpertLevel;
 import com.helper_backend.modules.helper.dto.ExpertRequests;
+import com.helper_backend.modules.configuration.ConfigContext;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /** Earnings are a ledger; every total is derived from it, with the app's own formulas. */
 @Service
@@ -34,16 +37,13 @@ public class EarningsService {
 	private static final Pattern UPI = Pattern.compile("^[\\w.\\-]{2,}@[a-zA-Z]{2,}$");
 	private static final Pattern ACCOUNT = Pattern.compile("^[0-9]{9,18}$");
 	private static final Pattern IFSC = Pattern.compile("^[A-Z]{4}0[A-Z0-9]{6}$");
-	/** Early payout: 60% of what is still due, in steps of 50 rupees. */
-	private static final int EARLY_PERCENT = 60;
-	private static final int STEP_PAISE = 5_000;
 
 	record Month(long jobs, long incentives, long referral, long tips, long productCost, long cashCollected,
-			long earlyPayout) {
+			long earlyPayout, int panTaxBp, int noPanTaxBp) {
 
-		/** 1% with a verified PAN, 20% without, rounded to whole rupees as the app does. */
+		/** The configured rate, rounded to whole rupees as the app does. */
 		long tax(boolean hasPan) {
-			return Math.round((jobs + incentives + referral) * (hasPan ? 0.01 : 0.2) / 100) * 100;
+			return ((jobs + incentives + referral) * (hasPan ? panTaxBp : noPanTaxBp) + 500_000) / 1_000_000 * 100;
 		}
 
 		long total(boolean hasPan) {
@@ -61,13 +61,17 @@ public class EarningsService {
 	private final Crypto crypto;
 	private final Audit audit;
 
-	private final RulesProperties business;
 	private final Providers.BankVerification bank;
 	private final Clock clock;
 
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
 	public EarningsService(Db db, ExpertService experts, ScheduleRules schedule, Crypto crypto, Audit audit,
-			RulesProperties business, Providers.BankVerification bank, Clock clock) {
-		this.business = business;
+			Providers.BankVerification bank, Clock clock,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.bank = bank;
 		this.clock = clock;
 		this.db = db;
@@ -107,7 +111,7 @@ public class EarningsService {
 		out.put("week", week);
 		out.put("hasPan", pan);
 		out.put("earlyLimit", Money.rupees(earlyLimit(expert, pan)));
-		out.put("earlyStep", Money.rupees(STEP_PAISE));
+		out.put("earlyStep", Money.rupees(configuration.current().get(settings.earlyPayoutStepPaise)));
 		out.put("payoutAccount", db.find("SELECT masked FROM payout_accounts WHERE expert_id = ?", expert)
 				.map(r -> r.str("masked")).orElse(null));
 		return out;
@@ -151,7 +155,9 @@ public class EarningsService {
 				+ "ON CONFLICT (expert_id) DO UPDATE SET kind = excluded.kind, masked = excluded.masked, "
 				+ "secret = excluded.secret, updated_at = now()", expert, req.kind(), masked, crypto.encryptText(secret));
 		db.update("UPDATE payout_accounts SET verification_status = ?, hold_until = ? WHERE expert_id = ?",
-				bank.verify(expert), changing ? clock.instant().plus(business.payoutDestinationHold()) : null, expert);
+				bank.verify(expert), changing
+				? clock.instant().plusSeconds(3600L * configuration.current().get(settings.payoutHoldHours))
+				: null, expert);
 		audit.record(expert, "PAYOUT_ACCOUNT_CHANGED", "expert", expert, req.kind());
 		return summary(expert, 0);
 	}
@@ -163,7 +169,7 @@ public class EarningsService {
 		if (db.count("SELECT count(*) FROM payout_accounts WHERE expert_id = ?", expert) == 0) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Link a UPI ID or bank account first");
 		}
-		if (amount <= 0 || amount % STEP_PAISE != 0 || amount > earlyLimit(expert, hasPan(expert))) {
+		if (amount <= 0 || amount % configuration.current().get(settings.earlyPayoutStepPaise) != 0 || amount > earlyLimit(expert, hasPan(expert))) {
 			throw new ApiException(ErrorCode.INSUFFICIENT_BALANCE, "That amount is not available");
 		}
 		UUID id = UUID.randomUUID();
@@ -199,8 +205,10 @@ public class EarningsService {
 	}
 
 	private long earlyLimit(UUID expert, boolean pan) {
-		long limit = Math.max(0, month(expert, schedule.today()).remaining(pan) * EARLY_PERCENT / 100);
-		return limit - limit % STEP_PAISE;
+		ConfigSnapshot config = configuration.current();
+		long limit = Math.max(0,
+				month(expert, schedule.today()).remaining(pan) * config.get(settings.earlyPayoutPercent) / 100);
+		return limit - limit % config.get(settings.earlyPayoutStepPaise);
 	}
 
 	private boolean hasPan(UUID expert) {
@@ -213,17 +221,24 @@ public class EarningsService {
 		db.rows("SELECT type, sum(amount_paise) AS total FROM earning_entries WHERE expert_id = ? "
 				+ "AND occurred_on >= ? AND occurred_on < ? GROUP BY type", expert, from, from.plusMonths(1))
 				.forEach(r -> sums.put(r.str("type"), r.lng("total")));
+		// A past month keeps the tax rate that was in force when it ended.
+		java.time.Instant end = from.plusMonths(1).atStartOfDay(schedule.zone()).toInstant().minusMillis(1);
+		ConfigSnapshot rates = configuration.at(end.isBefore(clock.instant()) ? end : clock.instant());
 		return new Month(sums.getOrDefault("JOB", 0L), sums.getOrDefault("INCENTIVE", 0L),
 				sums.getOrDefault("REFERRAL", 0L), sums.getOrDefault("TIP", 0L),
 				sums.getOrDefault("PRODUCT_COST", 0L), sums.getOrDefault("CASH_COLLECTED", 0L),
-				sums.getOrDefault("EARLY_PAYOUT", 0L));
+				sums.getOrDefault("EARLY_PAYOUT", 0L), rates.get(settings.tdsWithPanBp),
+				rates.get(settings.tdsWithoutPanBp));
 	}
 
 	public Map<String, Object> rateCard(UUID expert) {
 		List<Map<String, Object>> levels = new ArrayList<>();
+		ConfigSnapshot config = configuration.current();
 		for (ExpertLevel l : ExpertLevel.values()) {
-			levels.add(Map.of("label", l.label, "coinsNeeded", l.coinsNeeded, "weekdayHourly", l.weekdayHourly,
-					"weekendHourly", l.weekendHourly, "weekdayMinimum", l.weekdayMinimum,
+			ConfigContext at = ConfigContext.GLOBAL.withLevel(l.name());
+			levels.add(Map.of("label", l.label, "coinsNeeded", experts.coinsNeeded(config, l), "weekdayHourly",
+					Money.rupees(config.get(settings.levelWeekdayHourlyPaise, at)), "weekendHourly",
+					Money.rupees(config.get(settings.levelWeekendHourlyPaise, at)), "weekdayMinimum", l.weekdayMinimum,
 					"weekendMinimum", l.weekendMinimum));
 		}
 		return Map.of("current", experts.level(expert).label, "levels", levels,

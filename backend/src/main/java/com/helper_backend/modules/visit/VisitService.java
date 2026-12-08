@@ -15,12 +15,15 @@ import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
-import com.helper_backend.config.PlatformProperties;
-import com.helper_backend.config.RulesProperties;
-import com.helper_backend.config.VisitProperties;
 import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.booking.service.BookingService;
 import com.helper_backend.modules.booking.service.ScheduleRules;
+import com.helper_backend.modules.configuration.ConfigContext;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.pricing.BookingTerms;
+import com.helper_backend.modules.pricing.PricingService;
 import com.helper_backend.modules.notification.NotificationService;
 import com.helper_backend.modules.payment.dto.PayRequest;
 import com.helper_backend.modules.payment.service.PaymentService;
@@ -37,17 +40,20 @@ public class VisitService {
 	private final ScheduleRules schedule;
 	private final NotificationService notifications;
 	private final Audit audit;
-	private final PlatformProperties.Booking booking;
-	private final RulesProperties business;
-	private final VisitProperties rules;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+	private final PricingService pricing;
 	private final Clock clock;
 
 	@Autowired
 	private EvidenceService evidence;
 
 	public VisitService(Db db, BookingService bookings, BookingLog log, PaymentService payments, ScheduleRules schedule,
-			NotificationService notifications, Audit audit, PlatformProperties props, RulesProperties business,
-			VisitProperties rules, Clock clock) {
+			NotificationService notifications, Audit audit, Clock clock, ConfigurationService configuration,
+			SettingCatalog settings, PricingService pricing) {
+		this.configuration = configuration;
+		this.settings = settings;
+		this.pricing = pricing;
 		this.db = db;
 		this.bookings = bookings;
 		this.log = log;
@@ -55,23 +61,23 @@ public class VisitService {
 		this.schedule = schedule;
 		this.notifications = notifications;
 		this.audit = audit;
-		this.booking = props.booking();
-		this.business = business;
-		this.rules = rules;
 		this.clock = clock;
 	}
 
 	/** One tip per visit; all of it goes to the expert. */
 	public Map<String, Object> tip(UUID customer, UUID id, int rupees, PayRequest how) {
 		Db.Row b = owned(customer, id);
+		ConfigSnapshot config = configuration.current();
+		int min = config.get(settings.tipMinPaise);
+		int max = config.get(settings.tipMaxPaise);
 		if (!"COMPLETED".equals(b.str("status"))
-				|| b.time("completed_at").plus(rules.tipWindow()).isBefore(clock.instant())) {
+				|| b.time("completed_at").plus(Duration.ofDays(config.get(settings.tipWindowDays))).isBefore(clock.instant())) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "A tip can be added after a recent completed visit");
 		}
 		long paise = rupees * 100L;
-		if (paise < rules.tipMinPaise() || paise > rules.tipMaxPaise()) {
+		if (paise < min || paise > max) {
 			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed", Map.of("amount",
-					"Between " + rules.tipMinPaise() / 100 + " and " + rules.tipMaxPaise() / 100 + " rupees"));
+					"Between " + min / 100 + " and " + max / 100 + " rupees"));
 		}
 		if (db.count("SELECT count(*) FROM payments WHERE booking_id = ? AND purpose = 'TIP' AND status = 'SUCCEEDED'",
 				id) > 0) {
@@ -90,15 +96,17 @@ public class VisitService {
 		if (!"SCHEDULED".equals(b.str("kind")) || !(status.equals("CONFIRMED") || status.equals("ASSIGNED"))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "This booking cannot be rescheduled");
 		}
-		if (b.num("reschedule_count") > 0) {
-			throw new ApiException(ErrorCode.INVALID_STATE, "This booking was already rescheduled once");
+		BookingTerms terms = pricing.terms(b);
+		if (b.num("reschedule_count") >= terms.policy().rescheduleLimit()) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "This booking cannot be rescheduled again");
 		}
-		Duration cutoff = business.cancellationPolicy() == RulesProperties.CancellationPolicy.APPROVED
-				? business.scheduledFreeCancellationBefore() : booking.freeCancellationBefore();
-		if (!clock.instant().isBefore(b.time("start_at").minus(cutoff))) {
+		if (!clock.instant().isBefore(b.time("start_at").minusSeconds(60L * terms.policy().freeMinutes()))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "It is too late to reschedule this visit");
 		}
-		if (schedule.validateStart(start) != schedule.surchargePaise(minuteOfDay(b.time("start_at")))) {
+		ConfigSnapshot config = configuration.current();
+		ConfigContext where = pricing.context(b.str("service_title"), b.dbl("latitude"), b.dbl("longitude"));
+		schedule.validateStart(config, where, start);
+		if (schedule.surcharge(config, where, start, false) != terms.price().surchargePaise()) {
 			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE,
 					"That time has a different price. Cancel and book it again.");
 		}
@@ -122,14 +130,15 @@ public class VisitService {
 			throw new ApiException(ErrorCode.INVALID_STATE, "The job is not at that step");
 		}
 		Instant from = b.time("arrived_at").isAfter(b.time("start_at")) ? b.time("arrived_at") : b.time("start_at");
-		if (clock.instant().isBefore(from.plus(rules.customerNoShowAfter()))) {
+		BookingTerms.Policy policy = pricing.terms(b).policy();
+		if (clock.instant().isBefore(from.plus(Duration.ofMinutes(policy.customerNoShowWaitMinutes())))) {
 			throw new ApiException(ErrorCode.INVALID_STATE,
-					"Please wait " + rules.customerNoShowAfter().toMinutes() + " minutes before reporting this");
+					"Please wait " + policy.customerNoShowWaitMinutes() + " minutes before reporting this");
 		}
 		incident(id, expert, "CUSTOMER_NO_SHOW", expert);
 		evidence.snapshot(b, "CUSTOMER_NO_SHOW", expert);
 		int total = b.num("total_paise");
-		int fee = (int) ((long) total * rules.customerNoShowPercent() / 100);
+		int fee = (int) ((long) total * policy.customerNoShowBp() / 10_000);
 		bookings.cancelLocked(b, expert, fee, total - fee);
 	}
 
@@ -141,8 +150,8 @@ public class VisitService {
 		}
 		Instant promised = "SCHEDULED".equals(b.str("kind")) ? b.time("start_at")
 				: b.time("assigned_at").plus(Duration.ofMinutes(b.numOrNull("eta_minutes") == null
-						? booking.defaultEtaMinutes() : b.num("eta_minutes")));
-		if (clock.instant().isBefore(promised.plus(rules.workerNoShowAfter()))) {
+						? configuration.current().get(settings.defaultEtaMinutes) : b.num("eta_minutes")));
+		if (clock.instant().isBefore(promised.plus(Duration.ofMinutes(pricing.terms(b).policy().workerNoShowWaitMinutes())))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Your expert is not late enough to report yet");
 		}
 		UUID expert = b.uuid("expert_id");
@@ -182,9 +191,10 @@ public class VisitService {
 	/** Reminders before scheduled visits, and alerts for visits running far past their time. */
 	public void sweep() {
 		Instant now = clock.instant();
+		ConfigSnapshot config = configuration.current();
 		for (Db.Row b : db.rows("SELECT id, customer_id, expert_id, service_title, start_at FROM bookings "
 				+ "WHERE kind = 'SCHEDULED' AND status IN ('CONFIRMED', 'ASSIGNED') AND start_at > ? AND start_at <= ? "
-				+ "LIMIT 500", now, now.plus(rules.reminderBefore()))) {
+				+ "LIMIT 500", now, now.plus(Duration.ofMinutes(config.get(settings.reminderBeforeMinutes))))) {
 			String mark = b.time("start_at").toString();
 			notifications.event(b.uuid("customer_id"), "VISIT_REMINDER", b.str("service_title"), b.uuid("id"), mark);
 			if (b.uuid("expert_id") != null) {
@@ -194,7 +204,7 @@ public class VisitService {
 		for (Db.Row b : db.rows("SELECT id, customer_id, expert_id, service_title FROM bookings "
 				+ "WHERE status = 'IN_PROGRESS' AND started_at + make_interval(mins => minutes + extra_minutes) < ? "
 				+ "AND NOT EXISTS (SELECT 1 FROM booking_incidents i WHERE i.booking_id = bookings.id "
-				+ "AND i.kind = 'OVERDUE') LIMIT 200", now.minus(rules.overdueAfter()))) {
+				+ "AND i.kind = 'OVERDUE') LIMIT 200", now.minus(Duration.ofMinutes(config.get(settings.overdueAfterMinutes))))) {
 			if (incident(b.uuid("id"), b.uuid("expert_id"), "OVERDUE", null)) {
 				notifications.event(b.uuid("customer_id"), "VISIT_OVERDUE", b.str("service_title"), b.uuid("id"), "1");
 				notifications.event(b.uuid("expert_id"), "VISIT_OVERDUE", b.str("service_title"), b.uuid("id"), "1");
@@ -205,11 +215,6 @@ public class VisitService {
 	private boolean incident(UUID booking, UUID expert, String kind, UUID by) {
 		return db.update("INSERT INTO booking_incidents (booking_id, expert_id, kind, reported_by) "
 				+ "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", booking, expert, kind, by) == 1;
-	}
-
-	private int minuteOfDay(Instant at) {
-		var local = at.atZone(schedule.zone()).toLocalTime();
-		return local.getHour() * 60 + local.getMinute();
 	}
 
 	private Db.Row owned(UUID customer, UUID id) {

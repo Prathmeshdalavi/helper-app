@@ -23,6 +23,12 @@ import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.modules.address.service.AddressService;
 import com.helper_backend.modules.auth.service.RateLimiter;
 import com.helper_backend.modules.zone.ZoneService;
+import com.helper_backend.modules.configuration.ConfigContext;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.pricing.PricingEngine;
+import com.helper_backend.modules.pricing.PricingService;
 import com.helper_backend.modules.booking.dto.BookingRequests;
 import com.helper_backend.modules.booking.dto.CreateBookingRequest;
 import com.helper_backend.modules.coupon.CouponService;
@@ -44,7 +50,10 @@ public class BookingService {
 	private final PaymentService payments;
 	private final RateLimiter limiter;
 	private final Audit audit;
-	private final PlatformProperties.Booking rules;
+	private final String timeZone;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+	private final PricingService pricing;
 	private final Clock clock;
 	private final SecureRandom random = new SecureRandom();
 
@@ -53,7 +62,11 @@ public class BookingService {
 
 	public BookingService(Db db, ScheduleRules schedule, BookingViews views, BookingLog log, AddressService addresses,
 			PaymentService payments, RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock,
-			ZoneService zones, CouponService coupons) {
+			ZoneService zones, CouponService coupons, ConfigurationService configuration, SettingCatalog settings,
+			PricingService pricing) {
+		this.configuration = configuration;
+		this.settings = settings;
+		this.pricing = pricing;
 		this.zones = zones;
 		this.coupons = coupons;
 		this.db = db;
@@ -64,7 +77,7 @@ public class BookingService {
 		this.payments = payments;
 		this.limiter = limiter;
 		this.audit = audit;
-		this.rules = props.booking();
+		this.timeZone = props.booking().zone();
 		this.clock = clock;
 	}
 
@@ -72,14 +85,15 @@ public class BookingService {
 
 	public Map<String, Object> availability(LocalDate date) {
 		LocalDate day = date == null ? schedule.today() : date;
-		List<Map<String, Object>> slots = schedule.slots(day);
+		ConfigSnapshot config = configuration.current();
+		List<Map<String, Object>> slots = schedule.slots(config, ConfigContext.GLOBAL, day);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("date", day);
-		out.put("timeZone", rules.zone());
-		out.put("durations", options("SCHEDULE"));
+		out.put("timeZone", timeZone);
+		out.put("durations", options(config, "SCHEDULE"));
 		out.put("slots", slots);
 		out.put("soldOut", slots.isEmpty());
-		out.put("platformFee", Money.rupees(rules.platformFeePaise()));
+		out.put("platformFee", Money.rupees(config.get(settings.platformFeePaise)));
 		return out;
 	}
 
@@ -95,25 +109,27 @@ public class BookingService {
 				                    AND b.status IN ('ASSIGNED', 'ARRIVED', 'IN_PROGRESS'))
 				 ORDER BY rating DESC NULLS LAST, e.user_id LIMIT 10
 				""");
-		List<Map<String, Object>> options = options("INSTANT");
+		ConfigSnapshot config = configuration.current();
+		List<Map<String, Object>> options = options(config, "INSTANT");
+		int eta = config.get(settings.defaultEtaMinutes);
 		Object longest = options.isEmpty() ? 0 : options.get(options.size() - 1).get("minutes");
 		List<Map<String, Object>> helpers = new ArrayList<>();
 		if (!online.isEmpty()) {
-			helpers.add(helper("best", "Best available", online.get(0).dbl("rating"), longest, 0));
+			helpers.add(helper("best", "Best available", online.get(0).dbl("rating"), longest, 0, eta));
 		}
 		int i = 0;
 		for (Db.Row r : online) {
 			helpers.add(helper(r.uuid("user_id").toString(), r.str("full_name").split("\\s+")[0], r.dbl("rating"),
-					longest, ++i));
+					longest, ++i, eta));
 		}
 		return Map.of("helpers", helpers, "durations", options);
 	}
 
-	private Map<String, Object> helper(String id, String name, Double rating, Object maxMinutes, int index) {
+	private Map<String, Object> helper(String id, String name, Double rating, Object maxMinutes, int index, int eta) {
 		Map<String, Object> h = new LinkedHashMap<>();
 		h.put("id", id);
 		h.put("name", name);
-		h.put("etaMinutes", rules.defaultEtaMinutes());
+		h.put("etaMinutes", eta);
 		h.put("maxMinutes", maxMinutes);
 		h.put("rating", rating);
 		// The app draws a stylised map; these are positions on it, not real locations.
@@ -123,8 +139,26 @@ public class BookingService {
 	}
 
 	public List<Map<String, Object>> options(String kind) {
-		return db.json("SELECT minutes, price_paise AS \"pricePaise\", original_price_paise AS \"originalPricePaise\" "
-				+ "FROM booking_options WHERE kind = ? AND active ORDER BY minutes", kind);
+		return options(configuration.current(), kind);
+	}
+
+	/** The durations offered, priced as configured for no particular place or service. */
+	private List<Map<String, Object>> options(ConfigSnapshot config, String kind) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (Db.Row o : db.rows("SELECT minutes FROM booking_options WHERE kind = ? AND active ORDER BY minutes", kind)) {
+			int minutes = o.num("minutes");
+			if (!"EXTEND".equals(kind) && (minutes < config.get(settings.minMinutes)
+					|| minutes > config.get(settings.maxMinutes))) {
+				continue;
+			}
+			long[] price = pricing.basePrice(config, ConfigContext.GLOBAL, kind, minutes);
+			Map<String, Object> option = new LinkedHashMap<>();
+			option.put("minutes", minutes);
+			option.put("price", Money.rupees(price[0]));
+			option.put("originalPrice", Money.rupees(price[1]));
+			out.add(option);
+		}
+		return out;
 	}
 
 	// ---------------------------------------------------------------- lifecycle
@@ -134,45 +168,61 @@ public class BookingService {
 		limiter.hit("book", customer.toString(), 30, Duration.ofHours(1));
 		requireService(req.serviceTitle());
 		boolean instant = "INSTANT".equals(req.kind());
+		Db.Row address = addresses.forBooking(customer, req.addressId());
+		Double latitude = address.dbl("latitude");
+		Double longitude = address.dbl("longitude");
+		ConfigSnapshot config = configuration.current();
+		ConfigContext where = pricing.context(req.serviceTitle(), latitude, longitude);
+		requireOpenForBooking(config, where, instant);
 		if (instant) {
-			schedule.requireOpenNow();
+			schedule.requireOpenNow(config, where);
 		}
-		Db.Row option = db.find("SELECT price_paise, original_price_paise FROM booking_options "
-				+ "WHERE kind = ? AND minutes = ? AND active", instant ? "INSTANT" : "SCHEDULE", req.minutes())
-				.orElseThrow(() -> new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
-						Map.of("minutes", "That visit length is not offered")));
 		Instant start = instant ? clock.instant() : req.startAt();
-		int surcharge = instant ? 0 : schedule.validateStart(start);
+		if (!instant) {
+			schedule.validateStart(config, where, start);
+		}
 		UUID preferred = instant ? req.preferredExpertId() : null;
 		if (preferred != null && db.count("SELECT count(*) FROM experts WHERE user_id = ? AND online "
 				+ "AND status = 'ACTIVE'", preferred) == 0) {
 			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "That helper is no longer available");
 		}
-		Db.Row address = addresses.forBooking(customer, req.addressId());
-		int price = option.num("price_paise") + surcharge;
-		boolean coded = req.couponCode() != null && !req.couponCode().isBlank();
-		int discount = coded ? coupons.discount(req.couponCode(), customer, price) : 0;
-		int service = price - discount;
-		int fee = rules.platformFeePaise();
-		int tax = schedule.taxPaise(service);
+		String typed = req.couponCode() == null || req.couponCode().isBlank() ? null : req.couponCode();
+		String automatic = typed == null ? config.get(settings.firstBookingCoupon, where) : "";
+		int floor = config.get(settings.couponFloorPaise, where);
+		PricingService.Priced priced = pricing.price(config, where, instant, req.minutes(), start, latitude, longitude,
+				list -> typed != null ? coupons.discount(typed, customer, Math.toIntExact(list), floor)
+						: automatic.isEmpty() ? 0
+								: coupons.discountIfEligible(automatic, customer, Math.toIntExact(list), floor));
+		PricingEngine.Quote q = priced.quote();
 		UUID id = UUID.randomUUID();
 		db.update("""
 				INSERT INTO bookings (id, code, customer_id, service_title, kind, status, start_at, minutes,
-				    service_paise, original_paise, platform_fee_paise, tax_paise, total_paise,
+				    service_paise, original_paise, platform_fee_paise, travel_paise, tax_paise, total_paise,
 				    address_label, address_line1, address_line2, latitude, longitude,
-				    preferred_expert_id, eta_minutes, check_in_code, check_out_code, discount_paise)
-				VALUES (?, 'HC' || nextval('booking_code_seq'), ?, ?, ?, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?,
-				    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				""", id, customer, req.serviceTitle(), req.kind(), start, req.minutes(), service,
-				option.num("original_price_paise") + surcharge, fee, tax, service + fee + tax, address.str("label"),
-				address.str("line1"), address.str("line2"), address.dbl("latitude"), address.dbl("longitude"),
-				preferred, instant ? rules.defaultEtaMinutes() : null, code(), code(), discount);
-		if (coded) {
-			coupons.redeemed(req.couponCode(), customer, id, discount);
+				    preferred_expert_id, eta_minutes, check_in_code, check_out_code, discount_paise, terms_snapshot)
+				VALUES (?, 'HC' || nextval('booking_code_seq'), ?, ?, ?, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?,
+				    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				""", id, customer, req.serviceTitle(), req.kind(), start, req.minutes(), q.servicePaise(),
+				q.originalPaise(), q.platformFeePaise(), q.travelPaise(), q.taxPaise(), q.totalPaise(),
+				address.str("label"), address.str("line1"), address.str("line2"), latitude, longitude, preferred,
+				instant ? config.get(settings.defaultEtaMinutes, where) : null, code(), code(), q.discountPaise(),
+				pricing.write(priced.terms()));
+		if (q.discountPaise() > 0) {
+			coupons.redeemed(typed != null ? typed : automatic, customer, id, Math.toIntExact(q.discountPaise()));
 		}
-		zones.requireServiceable(id);
+		zones.requireServiceable(latitude, longitude, config.get(settings.requireCoordinates, where));
 		log.status(id, "PENDING_PAYMENT", customer);
 		return get(customer, id);
+	}
+
+	private void requireOpenForBooking(ConfigSnapshot config, ConfigContext where, boolean instant) {
+		if (!config.get(settings.newBookingsEnabled, where)) {
+			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "New bookings are paused. Please try again later.");
+		}
+		if (!config.get(settings.serviceAvailable, where)
+				|| !config.get(instant ? settings.instantEnabled : settings.scheduledEnabled, where)) {
+			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "This service is not available right now");
+		}
 	}
 
 	@Transactional(readOnly = true)
@@ -239,15 +289,13 @@ public class BookingService {
 		if (!"IN_PROGRESS".equals(b.str("status"))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Only a running visit can be extended");
 		}
-		Db.Row option = db.find("SELECT price_paise FROM booking_options WHERE kind = 'EXTEND' AND minutes = ? AND active",
-				req.minutes())
-				.orElseThrow(() -> new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
-						Map.of("minutes", "That extension is not offered")));
-		if (b.num("extra_minutes") + req.minutes() > 240) {
+		long price = pricing.basePrice(configuration.current(),
+				pricing.context(b.str("service_title"), b.dbl("latitude"), b.dbl("longitude")), "EXTEND", req.minutes())[0];
+		if (b.num("extra_minutes") + req.minutes() > pricing.terms(b).policy().maxExtraMinutes()) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "This visit cannot be extended any further");
 		}
 		Map<String, Object> payment = payments.charge(customer, "EXTENSION", id, req.minutes(),
-				option.num("price_paise"), req.payment(), "Extended " + b.str("service_title"));
+				Math.toIntExact(price), req.payment(), "Extended " + b.str("service_title"));
 		return Map.of("payment", payment, "booking", get(customer, id));
 	}
 

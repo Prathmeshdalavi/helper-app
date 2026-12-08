@@ -68,6 +68,9 @@ public class ReceiptService {
 		s.put("discount", Money.rupees(b.num("discount_paise")));
 		s.put("platformFee", Money.rupees(b.num("platform_fee_paise")));
 		s.put("tax", Money.rupees(b.num("tax_paise")));
+		if (b.num("travel_paise") > 0) {
+			s.put("travel", Money.rupees(b.num("travel_paise")));
+		}
 		s.put("extraTime", Money.rupees(b.num("extra_paise")));
 		s.put("total", Money.rupees((long) b.num("total_paise") + b.num("extra_paise")));
 		s.put("cancellationFee", b.numOrNull("cancel_fee_paise") == null ? null

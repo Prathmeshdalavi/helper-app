@@ -1,9 +1,9 @@
 # Module status
 
-Local results (8 December 2026, PostgreSQL 18, Windows): **142 backend tests, 0 failures**, on JDK 17
-(three runs in a row, each on a new database) and on JDK 21. Migrations V1 to V13 apply to an empty
+Local results (8 December 2026, PostgreSQL 18, Windows): **155 backend tests, 0 failures**, on JDK 17
+and on JDK 21. Migrations V1 to V14 apply to an empty
 database. On copies: a V12 database with readable personal data upgraded to V13 with every value encrypted
-and no rows lost, and a V2 database with accounts upgraded to V13. 172 API operations; none removed.
+and no rows lost, and a V2 database with accounts upgraded to V13. A copy of a V13 database upgraded to V14 with row counts and money totals unchanged. 172 API operations; none removed.
 Customer app tests (61) and Worker app tests (38) pass against this backend; the worker's two live files
 need a fresh database and a gap of more than 60 s (admin OTP limits). Frontend code is unchanged; the only
 file changed under `shared/` is the environment variable document. Service catalogue data is identical.
@@ -33,7 +33,9 @@ API: `backend/docs/openapi.json` and the Postman collection. Rules: [business ru
 | Chat, contacts, blocking, complaints, consent | Implemented and locally tested; awaiting frontend |
 | Trusted sharing, check-ins, overdue alerts | Implemented and locally tested; awaiting frontend |
 | Masked calling | Simulation; awaiting provider and frontend |
-| Service areas | Implemented with provisional circles; apps send no coordinates |
+| Service areas | Implemented with provisional circles or drawn boundaries; apps send no coordinates; PostGIS path not yet run |
+| Business configuration, versioning and approval | Implemented and locally tested; no HTTP API yet (Step 5); some settings stored only |
+| Pricing engine and booking terms snapshot | Implemented and locally tested; tax rates not approved |
 | GST tax invoices, travel charges, multi-service pricing, fee beneficiaries | Blocked by unresolved requirements |
 
 ## Differences from the requested stack
@@ -42,7 +44,7 @@ API: `backend/docs/openapi.json` and the Postman collection. Rules: [business ru
 |---|---|---|
 | JDK 21 | built for 17; tests also pass on 21 | 21 used from Android Studio's bundled JDK, not installed |
 | PostgreSQL 17 | 18 locally, 16 in compose by default | 17 is not installed; CI and compose are prepared, not run |
-| PostGIS and GiST indexes | distance computed in SQL and Java | extension not installed |
+| PostGIS and GiST indexes | used when installed, otherwise Java | extension not installed locally; that path not yet run |
 | Testcontainers, Docker | real local PostgreSQL | Docker was not running; compose file parses, image never built |
 
 How to add them: [toolchain setup](toolchain-setup.md).

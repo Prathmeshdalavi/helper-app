@@ -50,3 +50,25 @@ the recommendation is advice, not a decision.
 
 Travel charge reference distance; multi-service pricing; who receives cancellation and no-show fees;
 charges to workers; referral rewards; GST invoice details (legal name, GSTIN, tax treatment).
+
+## How configuration handles each conflict (V14)
+
+The shipped value of every setting is the app behaviour. Changing it is a versioned proposal with approval; no
+decision above has been taken or activated. Details: [business configuration](../backend/docs/business-configuration.md).
+
+| Conflict | Setting | Shipped value |
+|---|---|---|
+| 1 OTP length | none: authentication security is not admin-editable | unchanged |
+| 2 Resend cooldown | none: authentication security is not admin-editable | unchanged |
+| 3 Duration limits | `booking.min-minutes`, `booking.max-minutes`, `booking.max-extra-minutes` | 30, 480, 240 |
+| 4 Cancellation | `cancellation.policy` and fee settings | APP; two fees of the approved policy are undecided |
+| 5 Worker pay | `pay.model` | LEVEL_RATE |
+| 6 Wallet top-up | `payments.wallet-top-up-enabled` (spending a balance cannot be disabled) | true |
+| 7 Tax | `pricing.tax-mode` | EXCLUSIVE |
+| 8 Price list | `pricing.model` | OPTION_TABLE (HOURLY optional) |
+| 9 Completion code | `visit.completion-code-required` | false |
+| 10 Police certificate | `worker.police-required-for-all` (high-risk services always need it) | true |
+| 11 Extension approval by worker | none: not built | not built |
+| 12 First-booking offer | `offers.first-booking-coupon` | empty |
+| 13 Coordinates | `zones.require-coordinates` | false |
+| 14 Languages | `notifications.template.<type>.<language>` | en, hi, mr; others get English |

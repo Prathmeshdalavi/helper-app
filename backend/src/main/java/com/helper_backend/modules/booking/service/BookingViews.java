@@ -11,8 +11,10 @@ import org.springframework.stereotype.Component;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.util.Money;
 import com.helper_backend.common.util.PhoneNumbers;
-import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.config.RulesProperties;
+import com.helper_backend.modules.pricing.BookingTerms;
+import com.helper_backend.modules.pricing.PricingEngine;
+import com.helper_backend.modules.pricing.PricingService;
 
 /** Builds the JSON that mirrors the customer app's Booking, BookingDraft, Bill and Expert models. */
 @Component
@@ -34,14 +36,11 @@ public class BookingViews {
 			  LEFT JOIN booking_ratings br ON br.booking_id = b.id
 			""";
 
-	private final PlatformProperties.Booking rules;
+	private final PricingService pricing;
 	private final Clock clock;
 
-	private final RulesProperties business;
-
-	public BookingViews(PlatformProperties props, Clock clock, RulesProperties business) {
-		this.business = business;
-		this.rules = props.booking();
+	public BookingViews(PricingService pricing, Clock clock) {
+		this.pricing = pricing;
 		this.clock = clock;
 	}
 
@@ -71,6 +70,9 @@ public class BookingViews {
 		bill.put("original", Money.rupees(b.num("original_paise")));
 		bill.put("platformFee", Money.rupees(b.num("platform_fee_paise")));
 		bill.put("tax", Money.rupees(b.num("tax_paise")));
+		if (b.num("travel_paise") > 0) {
+			bill.put("travel", Money.rupees(b.num("travel_paise")));
+		}
 		bill.put("total", Money.rupees(b.num("total_paise")));
 		bill.put("savings", Money.rupees(b.num("original_paise") - b.num("service_paise")));
 		out.put("bill", bill);
@@ -127,47 +129,39 @@ public class BookingViews {
 	}
 
 	/**
-	 * The written policy: scheduled visits are free to cancel until 2 hours before the start, instant
-	 * ones until an expert is assigned; later it costs the fee; once the expert has arrived the full
-	 * charge applies; a running or finished visit cannot be cancelled.
+	 * Under the app's written policy a scheduled visit is free to cancel until the cut-off before the
+	 * start, an instant one until an expert is assigned; later it costs the fee; after arrival the arrival
+	 * charge applies; a running or finished visit cannot be cancelled. The APPROVED policy uses its own
+	 * amounts. Both read the terms frozen on the booking, never today's settings.
 	 */
 	public Cancellation cancellation(Db.Row b) {
-		int total = b.num("total_paise");
-		if (business.cancellationPolicy() == RulesProperties.CancellationPolicy.APPROVED) {
-			return approved(b, total);
-		}
-		return switch (b.str("status")) {
-			case "PENDING_PAYMENT" -> new Cancellation(true, true, 0, 0);
-			case "CONFIRMED", "ASSIGNED" -> {
-				boolean free = "INSTANT".equals(b.str("kind"))
-						? "CONFIRMED".equals(b.str("status"))
-						: clock.instant().isBefore(b.time("start_at").minus(rules.freeCancellationBefore()));
-				int fee = free ? 0 : Math.min(rules.cancellationFeePaise(), total);
-				yield new Cancellation(true, free, fee, total - fee);
-			}
-			case "ARRIVED" -> new Cancellation(true, false, total, 0);
-			default -> new Cancellation(false, false, 0, 0);
-		};
-	}
-
-	/** The approved rules: see docs/business-rules.md for where they differ from the app text. */
-	private Cancellation approved(Db.Row b, int total) {
 		String status = b.str("status");
-		boolean early = "SCHEDULED".equals(b.str("kind"))
-				&& !clock.instant().isAfter(b.time("start_at").minus(business.scheduledFreeCancellationBefore()));
-		int fee = switch (status) {
-			case "CONFIRMED" -> early ? 0 : business.beforeAssignmentFeePaise();
-			case "ASSIGNED" -> early ? 0 : business.afterAcceptanceFeePaise();
-			case "ARRIVED" -> total / 2;
-			default -> 0;
-		};
-		boolean allowed = status.equals("PENDING_PAYMENT") || status.equals("CONFIRMED") || status.equals("ASSIGNED")
-				|| status.equals("ARRIVED");
-		if (!allowed || status.equals("PENDING_PAYMENT")) {
-			return new Cancellation(allowed, allowed, 0, 0);
+		if ("PENDING_PAYMENT".equals(status)) {
+			return new Cancellation(true, true, 0, 0);
 		}
-		fee = Math.min(fee, total);
-		return new Cancellation(true, fee == 0, fee, total - fee);
+		if (!"CONFIRMED".equals(status) && !"ASSIGNED".equals(status) && !"ARRIVED".equals(status)) {
+			return new Cancellation(false, false, 0, 0);
+		}
+		BookingTerms.Policy p = pricing.terms(b).policy();
+		boolean approved = p.cancellation() == RulesProperties.CancellationPolicy.APPROVED;
+		int total = b.num("total_paise");
+		long fee;
+		if ("ARRIVED".equals(status)) {
+			fee = PricingEngine.share(total, approved ? p.approvedArrivedFeeBp() : p.arrivedFeeBp());
+		} else {
+			Instant cutoff = b.time("start_at").minusSeconds(60L * p.freeMinutes());
+			boolean scheduled = "SCHEDULED".equals(b.str("kind"));
+			if (approved) {
+				boolean early = scheduled && !clock.instant().isAfter(cutoff);
+				fee = early ? 0
+						: "CONFIRMED".equals(status) ? p.beforeAssignmentFeePaise() : p.afterAcceptanceFeePaise();
+			} else {
+				boolean free = scheduled ? clock.instant().isBefore(cutoff) : "CONFIRMED".equals(status);
+				fee = free ? 0 : p.cancellationFeePaise();
+			}
+		}
+		int charged = (int) Math.min(Math.max(fee, 0), total);
+		return new Cancellation(true, charged == 0, charged, total - charged);
 	}
 
 	public record Cancellation(boolean allowed, boolean free, int feePaise, int refundPaise) {

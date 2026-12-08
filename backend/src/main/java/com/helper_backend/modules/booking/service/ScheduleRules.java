@@ -1,6 +1,7 @@
 package com.helper_backend.modules.booking.service;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -16,28 +17,26 @@ import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.util.Money;
 import com.helper_backend.config.PlatformProperties;
-import com.helper_backend.config.RulesProperties;
+import com.helper_backend.modules.configuration.ConfigContext;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
-/** Server side copy of the schedule screen's rules: half-hour slots, peak surcharge, lead time, tax. */
+/** The schedule screen's rules, from configuration: slots, surcharges, lead time and opening hours. */
 @Component
 public class ScheduleRules {
 
-	static final int FIRST_SLOT = 7 * 60;
-	static final int LAST_SLOT = 20 * 60 + 30;
-
-	private final PlatformProperties.Booking rules;
+	private final String zoneName;
 	private final Clock clock;
+	private final SettingCatalog settings;
 
-	private final RulesProperties business;
-
-	public ScheduleRules(PlatformProperties props, Clock clock, RulesProperties business) {
-		this.business = business;
-		this.rules = props.booking();
+	public ScheduleRules(PlatformProperties props, Clock clock, SettingCatalog settings) {
+		this.zoneName = props.booking().zone();
 		this.clock = clock;
+		this.settings = settings;
 	}
 
 	public ZoneId zone() {
-		return ZoneId.of(rules.zone());
+		return ZoneId.of(zoneName);
 	}
 
 	public LocalDate today() {
@@ -45,30 +44,45 @@ public class ScheduleRules {
 	}
 
 	/** Instant visits only start inside operating hours (scheduled slots already do). */
-	public void requireOpenNow() {
+	public void requireOpenNow(ConfigSnapshot config, ConfigContext where) {
 		int hour = ZonedDateTime.ofInstant(clock.instant(), zone()).getHour();
-		if (business.enforceOperatingHours() && (hour < business.opensAtHour() || hour >= business.closesAtHour())) {
-			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "We take instant bookings from "
-					+ business.opensAtHour() + ":00 to " + business.closesAtHour() + ":00");
+		int opens = config.get(settings.opensAtHour, where);
+		int closes = config.get(settings.closesAtHour, where);
+		if (config.get(settings.enforceOperatingHours, where) && (hour < opens || hour >= closes)) {
+			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE,
+					"We take instant bookings from " + opens + ":00 to " + closes + ":00");
 		}
 	}
 
-	/** 7-9 am and 6-8 pm, both ends included. */
-	public int surchargePaise(int minuteOfDay) {
-		boolean morning = minuteOfDay >= 7 * 60 && minuteOfDay <= 9 * 60;
-		boolean evening = minuteOfDay >= 18 * 60 && minuteOfDay <= 20 * 60;
-		return morning || evening ? rules.peakSurchargePaise() : 0;
+	/** Peak (scheduled visits only), weekend and festival amounts for a start time. */
+	public long surcharge(ConfigSnapshot config, ConfigContext where, Instant start, boolean instant) {
+		ZonedDateTime at = ZonedDateTime.ofInstant(start, zone());
+		int minute = at.getHour() * 60 + at.getMinute();
+		long extra = 0;
+		if (!instant && config.get(settings.peakWindows, where).stream()
+				.anyMatch(w -> minute >= w.fromMinute() && minute <= w.toMinute())) {
+			extra += config.get(settings.peakSurchargePaise, where);
+		}
+		DayOfWeek day = at.getDayOfWeek();
+		if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) {
+			extra += config.get(settings.weekendSurchargePaise, where);
+		}
+		if (config.get(settings.festivalDates, where).contains(at.toLocalDate())) {
+			extra += config.get(settings.festivalSurchargePaise, where);
+		}
+		return extra;
 	}
 
-	public List<Map<String, Object>> slots(LocalDate day) {
+	public List<Map<String, Object>> slots(ConfigSnapshot config, ConfigContext where, LocalDate day) {
 		ZonedDateTime now = ZonedDateTime.ofInstant(clock.instant(), zone());
 		LocalDate today = now.toLocalDate();
 		List<Map<String, Object>> out = new ArrayList<>();
-		if (day.isBefore(today) || !day.isBefore(today.plusDays(rules.bookableDays()))) {
+		if (day.isBefore(today) || !day.isBefore(today.plusDays(config.get(settings.bookableDays, where)))) {
 			return out;
 		}
-		Instant earliest = now.toInstant().plus(rules.sameDayLead());
-		for (int m = FIRST_SLOT; m <= LAST_SLOT; m += 30) {
+		Instant earliest = now.toInstant().plusSeconds(60L * config.get(settings.sameDayLeadMinutes, where));
+		int step = config.get(settings.slotIntervalMinutes, where);
+		for (int m = config.get(settings.firstSlotMinute, where); m <= config.get(settings.lastSlotMinute, where); m += step) {
 			Instant at = day.atTime(m / 60, m % 60).atZone(zone()).toInstant();
 			if (at.isBefore(earliest)) {
 				continue;
@@ -76,31 +90,22 @@ public class ScheduleRules {
 			Map<String, Object> slot = new LinkedHashMap<>();
 			slot.put("minuteOfDay", m);
 			slot.put("startAt", at);
-			slot.put("extra", Money.rupees(surchargePaise(m)));
+			slot.put("extra", Money.rupees(surcharge(config, where, at, false)));
 			slot.put("part", m < 12 * 60 ? "morning" : m < 17 * 60 ? "afternoon" : "evening");
 			out.add(slot);
 		}
 		return out;
 	}
 
-	/** @return the surcharge for a valid start time; rejects anything the app could not have offered. */
-	public int validateStart(Instant start) {
+	/** Rejects any start the app could not have offered. */
+	public void validateStart(ConfigSnapshot config, ConfigContext where, Instant start) {
 		if (start == null) {
 			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
 					Map.of("startAt", "Pick a start time"));
 		}
-		LocalDate day = LocalDate.ofInstant(start, zone());
-		return slots(day).stream()
-				.filter(s -> s.get("startAt").equals(start))
-				.map(s -> surchargePaise((Integer) s.get("minuteOfDay")))
-				.findFirst()
-				.orElseThrow(() -> new ApiException(ErrorCode.SLOT_UNAVAILABLE, "That time can no longer be booked"));
-	}
-
-	/** 5% on the service and 18% on the platform fee, rounded half up to a paisa. */
-	public int taxPaise(int servicePaise) {
-		long basis = (long) servicePaise * rules.serviceTaxBasisPoints()
-				+ (long) rules.platformFeePaise() * rules.feeTaxBasisPoints();
-		return Math.toIntExact((basis + 5_000) / 10_000);
+		if (slots(config, where, LocalDate.ofInstant(start, zone())).stream()
+				.noneMatch(s -> s.get("startAt").equals(start))) {
+			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "That time can no longer be booked");
+		}
 	}
 }

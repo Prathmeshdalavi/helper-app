@@ -23,6 +23,10 @@ import com.helper_backend.modules.helper.dto.ExpertRequests;
 import com.helper_backend.modules.onboarding.OnboardingService;
 import com.helper_backend.config.VisitProperties;
 import com.helper_backend.modules.booking.service.ScheduleRules;
+import com.helper_backend.modules.configuration.ConfigContext;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /** Expert profile, onboarding, KYC documents and online state. */
 @Service
@@ -44,8 +48,14 @@ public class ExpertService {
 	private final OnboardingService onboarding;
 	private final VisitProperties visit;
 
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
 	public ExpertService(Db db, FileStore files, RateLimiter limiter, ScheduleRules schedule, Audit audit,
-			java.time.Clock clock, OnboardingService onboarding, VisitProperties visit) {
+			java.time.Clock clock, OnboardingService onboarding, VisitProperties visit,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.onboarding = onboarding;
 		this.visit = visit;
 		this.db = db;
@@ -72,7 +82,23 @@ public class ExpertService {
 	}
 
 	public ExpertLevel level(UUID userId) {
-		return ExpertLevel.forCoins(coins(userId));
+		return levelFor(coins(userId));
+	}
+
+	/** The highest level whose configured coin threshold has been reached. */
+	public ExpertLevel levelFor(long coins) {
+		ConfigSnapshot config = configuration.current();
+		ExpertLevel found = ExpertLevel.SEED;
+		for (ExpertLevel level : ExpertLevel.values()) {
+			if (coins >= coinsNeeded(config, level)) {
+				found = level;
+			}
+		}
+		return found;
+	}
+
+	public int coinsNeeded(ConfigSnapshot config, ExpertLevel level) {
+		return config.get(settings.levelCoinsNeeded, ConfigContext.GLOBAL.withLevel(level.name()));
 	}
 
 	public Map<String, Object> me(UUID userId) {
@@ -92,7 +118,7 @@ public class ExpertService {
 		out.put("verified", verified(userId));
 		long coins = coins(userId);
 		out.put("coins", coins);
-		out.put("level", ExpertLevel.forCoins(coins).label);
+		out.put("level", levelFor(coins).label);
 		return out;
 	}
 
@@ -124,7 +150,10 @@ public class ExpertService {
 
 	public boolean verified(UUID userId) {
 		Map<String, String> docs = documents(userId);
-		return REQUIRED_DOCS.stream().allMatch(d -> "verified".equals(docs.get(d)));
+		// A police certificate stays mandatory for sensitive services whatever this says.
+		boolean police = configuration.current().get(settings.policeRequiredForAll);
+		return REQUIRED_DOCS.stream().filter(d -> police || !"police".equals(d))
+				.allMatch(d -> "verified".equals(docs.get(d)));
 	}
 
 	public Map<String, String> uploadDocument(UUID userId, String type, MultipartFile file) {

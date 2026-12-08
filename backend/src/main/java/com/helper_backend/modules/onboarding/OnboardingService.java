@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -23,6 +22,8 @@ import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.security.Crypto;
 import com.helper_backend.common.util.PhoneNumbers;
 import com.helper_backend.config.VisitProperties;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /**
  * The approved onboarding checks. Baby care and elder care always need police verification,
@@ -33,8 +34,6 @@ import com.helper_backend.config.VisitProperties;
 @Transactional
 public class OnboardingService {
 
-	public static final Set<String> HIGH_RISK = Set.of("Baby care", "Elder care");
-	private static final Duration VALID_FOR = Duration.ofDays(365);
 	private static final int ADULT = 18;
 
 	private final Db db;
@@ -43,7 +42,13 @@ public class OnboardingService {
 	private final Clock clock;
 	private final Crypto crypto;
 
-	public OnboardingService(Db db, Audit audit, VisitProperties rules, Crypto crypto, Clock clock) {
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
+	public OnboardingService(Db db, Audit audit, VisitProperties rules, Crypto crypto, Clock clock,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.crypto = crypto;
 		this.db = db;
 		this.audit = audit;
@@ -65,7 +70,7 @@ public class OnboardingService {
 		out.put("references", references(expert));
 		out.put("missing", missing(expert));
 		out.put("clearedForSensitiveServices", clearedForHighRisk(expert));
-		out.put("enforced", rules.strictOnboarding());
+		out.put("enforced", configuration.current().get(settings.strictOnboarding));
 		return out;
 	}
 
@@ -117,7 +122,7 @@ public class OnboardingService {
 		Db.Row o = row(expert);
 		return o != null && current(o.time("training_passed_at")) && documentCurrent(expert, "police")
 				&& db.count("SELECT count(*) FROM expert_references WHERE expert_id = ? AND verified_at IS NOT NULL",
-						expert) >= rules.minReferences();
+						expert) >= configuration.current().get(settings.minReferences);
 	}
 
 	/** Called before an expert goes online. */
@@ -127,7 +132,7 @@ public class OnboardingService {
 		if (o != null && birthDate(o) != null && underAge(birthDate(o))) {
 			throw new ApiException(ErrorCode.KYC_REQUIRED, "You must be 18 or older to take visits");
 		}
-		if (rules.strictOnboarding() && !missing(expert).isEmpty()) {
+		if (configuration.current().get(settings.strictOnboarding) && !missing(expert).isEmpty()) {
 			throw new ApiException(ErrorCode.KYC_REQUIRED, "Finish your verification to go online");
 		}
 	}
@@ -202,7 +207,7 @@ public class OnboardingService {
 	public List<Map<String, Object>> reverificationDue() {
 		return db.json("SELECT expert_id AS \"expertId\", doc_type AS \"item\", reviewed_at AS \"checkedAt\" "
 				+ "FROM kyc_documents WHERE status = 'verified' AND reviewed_at < ? ORDER BY reviewed_at LIMIT 200",
-				clock.instant().minus(VALID_FOR.minusDays(30)));
+				clock.instant().minus(validFor().minusDays(30)));
 	}
 
 	private void mark(UUID expert, String column, Boolean value) {
@@ -238,13 +243,17 @@ public class OnboardingService {
 		return db.find("SELECT * FROM expert_onboarding WHERE expert_id = ?", expert).orElse(null);
 	}
 
+	private Duration validFor() {
+		return Duration.ofDays(configuration.current().get(settings.documentValidDays));
+	}
+
 	private boolean documentCurrent(UUID expert, String type) {
 		return db.count("SELECT count(*) FROM kyc_documents WHERE expert_id = ? AND doc_type = ? "
-				+ "AND status = 'verified' AND reviewed_at > ?", expert, type, clock.instant().minus(VALID_FOR)) > 0;
+				+ "AND status = 'verified' AND reviewed_at > ?", expert, type, clock.instant().minus(validFor())) > 0;
 	}
 
 	private boolean current(Instant checked) {
-		return checked != null && checked.isAfter(clock.instant().minus(VALID_FOR));
+		return checked != null && checked.isAfter(clock.instant().minus(validFor()));
 	}
 
 	private boolean underAge(LocalDate dob) {

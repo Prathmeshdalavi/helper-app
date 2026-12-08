@@ -15,6 +15,8 @@ import com.helper_backend.modules.user.domain.UserRole;
 import com.helper_backend.modules.user.dto.UpdateProfileRequest;
 import com.helper_backend.modules.user.dto.UserResponse;
 import com.helper_backend.modules.user.repository.UserRepository;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /** The only entry point other modules use to read or create accounts. */
 @Service
@@ -22,7 +24,12 @@ public class UserService {
 
 	private final UserRepository users;
 
-	public UserService(UserRepository users) {
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
+	public UserService(UserRepository users, ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.users = users;
 	}
 
@@ -33,6 +40,7 @@ public class UserService {
 
 	@Transactional
 	public User createCustomer(String phoneE164, String fullName, String email, Instant termsAcceptedAt) {
+		requireRegistrationOpen();
 		return users.save(User.newCustomer(phoneE164, fullName, email, termsAcceptedAt));
 	}
 
@@ -44,8 +52,17 @@ public class UserService {
 
 	@Transactional
 	public User createAccount(String phoneE164, UserRole role, Instant termsAcceptedAt) {
+		if (role != UserRole.ADMIN) {
+			requireRegistrationOpen();
+		}
 		// Flushed at once: callers add rows that reference this account with plain SQL.
 		return users.saveAndFlush(User.newAccount(phoneE164, role, termsAcceptedAt));
+	}
+
+	private void requireRegistrationOpen() {
+		if (!configuration.current().get(settings.registrationEnabled)) {
+			throw new ApiException(ErrorCode.FORBIDDEN, "New sign-ups are paused. Please try again later.");
+		}
 	}
 
 	@Transactional

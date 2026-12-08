@@ -19,7 +19,10 @@ import com.helper_backend.common.provider.Providers;
 import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.helper.domain.ExpertLevel;
 import com.helper_backend.modules.helper.service.ExpertService;
-import com.helper_backend.modules.helper.service.ScheduleDay;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.pricing.PricingService;
 import com.helper_backend.modules.onboarding.OnboardingService;
 
 /** Ranks experts for a visit and lets operations assign one by hand. */
@@ -32,19 +35,24 @@ public class DispatchService {
 	private final BookingLog bookingLog;
 	private final ExpertService experts;
 	private final Providers.Maps maps;
-	private final ScheduleDay days;
+	private final PricingService pricing;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
 	private final Clock clock;
 	private final OnboardingService onboarding;
 
 	public DispatchService(Db db, Audit audit, BookingLog bookingLog, ExpertService experts, Providers.Maps maps,
-			ScheduleDay days, Clock clock, OnboardingService onboarding) {
+			PricingService pricing, Clock clock, OnboardingService onboarding, ConfigurationService configuration,
+			SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.onboarding = onboarding;
 		this.db = db;
 		this.audit = audit;
 		this.bookingLog = bookingLog;
 		this.experts = experts;
 		this.maps = maps;
-		this.days = days;
+		this.pricing = pricing;
 		this.clock = clock;
 	}
 
@@ -54,12 +62,18 @@ public class DispatchService {
 	 * scores zero for ETA and distance; an unrated expert counts as four stars.
 	 */
 	static double score(Integer etaMinutes, Double distanceKm, Double rating, long completed, long lastWeek) {
+		return score(new SettingCatalog.Weights(40, 25, 15, 10, 10), etaMinutes, distanceKm, rating, completed, lastWeek);
+	}
+
+	static double score(SettingCatalog.Weights w, Integer etaMinutes, Double distanceKm, Double rating, long completed,
+			long lastWeek) {
 		double eta = etaMinutes == null ? 0 : 1 - Math.min(etaMinutes, 30) / 30.0;
 		double distance = distanceKm == null ? 0 : 1 - Math.min(distanceKm, 5) / 5.0;
 		double stars = (rating == null ? 4 : rating) / 5.0;
 		double experience = Math.min(completed, 100) / 100.0;
 		double fairness = 1 - Math.min(lastWeek, 20) / 20.0;
-		return 0.40 * eta + 0.25 * distance + 0.15 * stars + 0.10 * experience + 0.10 * fairness;
+		return (w.eta() * eta + w.distance() * distance + w.rating() * stars + w.experience() * experience
+				+ w.fairness() * fairness) / 100.0;
 	}
 
 	/** Online, active experts without a live visit, best first. */
@@ -85,7 +99,9 @@ public class DispatchService {
 				 LIMIT 500
 				""", clock.instant().minus(Duration.ofDays(7)), b.uuid("customer_id"), b.uuid("customer_id"),
 				b.uuid("customer_id"), bookingId);
-		boolean sensitive = OnboardingService.HIGH_RISK.contains(b.str("service_title"));
+		ConfigSnapshot config = configuration.current();
+		SettingCatalog.Weights weights = config.get(settings.weights);
+		boolean sensitive = config.get(settings.highRiskServices).contains(b.str("service_title"));
 		return rows.stream().filter(e -> !sensitive || onboarding.clearedForHighRisk(e.uuid("user_id"))).map(e -> {
 			Providers.Route route = b.dbl("latitude") == null || e.dbl("latitude") == null ? null
 					: maps.route(e.dbl("latitude"), e.dbl("longitude"), b.dbl("latitude"), b.dbl("longitude"));
@@ -96,7 +112,7 @@ public class DispatchService {
 			out.put("distanceKm", route == null ? null : Math.round(route.distanceKm() * 10) / 10.0);
 			out.put("etaMinutes", route == null ? null : route.etaMinutes());
 			out.put("etaSimulated", route != null && route.simulated());
-			out.put("score", Math.round(score(route == null ? null : route.etaMinutes(),
+			out.put("score", Math.round(score(weights, route == null ? null : route.etaMinutes(),
 					route == null ? null : route.distanceKm(), e.dbl("rating"), e.lng("done"), e.lng("recent")) * 1000)
 					/ 1000.0);
 			return out;
@@ -116,7 +132,7 @@ public class DispatchService {
 		db.update("UPDATE job_offers SET status = 'WITHDRAWN' WHERE (booking_id = ? OR expert_id = ?) "
 				+ "AND status = 'PENDING'", bookingId, expert);
 		db.update("UPDATE bookings SET status = 'ASSIGNED', expert_id = ?, expert_pay_paise = ?, assigned_at = now(), "
-				+ "updated_at = now() WHERE id = ?", expert, days.pay(level, b), bookingId);
+				+ "updated_at = now() WHERE id = ?", expert, pricing.workerPay(b, expert, level, false), bookingId);
 		bookingLog.status(bookingId, "ASSIGNED", admin);
 		audit.record(admin, "JOB_ASSIGNED_BY_HAND", "booking", bookingId, expert.toString());
 	}

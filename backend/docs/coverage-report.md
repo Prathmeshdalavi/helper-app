@@ -5,8 +5,8 @@
 | Item | Result |
 |---|---|
 | API operations | 172 (OpenAPI export) |
-| Database | 13 Flyway migrations (V1 to V4 unchanged), 75 application tables |
-| Backend tests (PostgreSQL 18, JDK 17 and 21) | 142 run, 0 failures, 0 errors, 0 skipped |
+| Database | 14 Flyway migrations, 76 application tables |
+| Backend tests (PostgreSQL 18, JDK 17 and 21) | 155 run, 0 failures, 0 errors, 0 skipped |
 | App integration | both apps are connected for their existing screens; features added in V11 and V12 have no screens |
 
 Current classification by module: [module status](../../docs/module-status.md). The screen table below was
@@ -37,7 +37,8 @@ scans dependencies, builds the image, runs it in production mode and checks heal
 all Flyway migrations and a restart.
 
 **PostGIS:** job 3 only proves the *infrastructure* works with it (extension and spatial queries in a throwaway
-database). The application itself does not use PostGIS; distances are computed in Java and SQL.
+database). Since V14 zone coverage uses PostGIS when it is installed, but that code has not run in CI yet
+(V14 is not pushed); locally only the Java fallback ran. The latest CI run is for commit 7c52a4d, before V14.
 
 ## Not verified
 

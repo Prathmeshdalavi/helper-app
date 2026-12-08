@@ -26,6 +26,9 @@ import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.booking.service.ScheduleRules;
 import com.helper_backend.modules.helper.domain.ExpertLevel;
 import com.helper_backend.modules.helper.dto.ExpertRequests;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /** Shifts, safety, rewards, shop, training, referrals, benefits, updates and ratings. */
 @Service
@@ -45,8 +48,14 @@ public class ExpertLifeService {
 
 	private final Crypto crypto;
 
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
 	public ExpertLifeService(Db db, ExpertService experts, EarningsService earnings, ScheduleRules schedule,
-			BookingLog bookingLog, RateLimiter limiter, Audit audit, Crypto crypto) {
+			BookingLog bookingLog, RateLimiter limiter, Audit audit, Crypto crypto,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.crypto = crypto;
 		this.db = db;
 		this.experts = experts;
@@ -214,12 +223,13 @@ public class ExpertLifeService {
 				.forEach(r -> days.computeIfAbsent(r.date("earned_on"), d -> new LinkedHashMap<>())
 						.put(r.str("source"), r.num("coins")));
 		long total = experts.coins(expert);
-		ExpertLevel level = ExpertLevel.forCoins(total);
+		ExpertLevel level = experts.levelFor(total);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("total", total);
 		out.put("level", level.label);
 		out.put("nextLevel", level.next() == null ? null : level.next().label);
-		out.put("coinsToNext", level.next() == null ? 0 : level.next().coinsNeeded - total);
+		out.put("coinsToNext", level.next() == null ? 0
+				: experts.coinsNeeded(configuration.current(), level.next()) - total);
 		out.put("month", ym.toString());
 		out.put("days", days.entrySet().stream()
 				.map(e -> Map.of("date", e.getKey(), "sources", e.getValue())).toList());

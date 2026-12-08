@@ -20,8 +20,6 @@ import com.helper_backend.common.persistence.Db;
 @Transactional
 public class CouponService {
 
-	/** A discounted visit still costs at least one rupee. */
-	private static final int FLOOR_PAISE = 100;
 
 	/** Redemptions that still count: everything except drafts that were cancelled unpaid. */
 	private static final String USED = "SELECT count(*) FROM coupon_redemptions r JOIN bookings b ON b.id = r.booking_id "
@@ -38,7 +36,7 @@ public class CouponService {
 	}
 
 	/** @return the discount on a service price; the coupon row stays locked until the booking is saved. */
-	public int discount(String code, UUID user, int servicePaise) {
+	public int discount(String code, UUID user, int servicePaise, int floorPaise) {
 		Db.Row c = db.find("SELECT * FROM coupons WHERE code = ? AND active FOR UPDATE", normalise(code))
 				.orElseThrow(() -> refuse("This code is not valid"));
 		Instant now = clock.instant();
@@ -60,7 +58,20 @@ public class CouponService {
 		if (c.numOrNull("max_discount_paise") != null) {
 			off = Math.min(off, c.num("max_discount_paise"));
 		}
-		return (int) Math.max(0, Math.min(off, servicePaise - FLOOR_PAISE));
+		return (int) Math.max(0, Math.min(off, servicePaise - floorPaise));
+	}
+
+	/** For a coupon the server applies by itself: no error when this customer does not qualify. */
+	public int discountIfEligible(String code, UUID user, int servicePaise, int floorPaise) {
+		if (db.count("SELECT count(*) FROM bookings WHERE customer_id = ? AND NOT (status = 'CANCELLED' "
+				+ "AND paid_with IS NULL)", user) > 0) {
+			return 0;
+		}
+		try {
+			return discount(code, user, servicePaise, floorPaise);
+		} catch (ApiException e) {
+			return 0;
+		}
 	}
 
 	public void redeemed(String code, UUID user, UUID bookingId, int discountPaise) {

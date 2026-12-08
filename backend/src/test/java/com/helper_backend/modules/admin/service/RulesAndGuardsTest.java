@@ -33,8 +33,8 @@ class RulesAndGuardsTest {
 	void theApprovedCancellationPolicyWillNotGuessUndecidedAmounts() {
 		assertThatThrownBy(() -> rules(RulesProperties.CancellationPolicy.APPROVED, null, null))
 				.hasMessageContaining("before-assignment-fee-paise");
-		assertThat(rules(RulesProperties.CancellationPolicy.APPROVED, 100, 200).commissionPayPaise(14_900))
-				.isEqualTo(13_410);
+		assertThat(rules(RulesProperties.CancellationPolicy.APPROVED, 100, 200).beforeAssignmentFeePaise())
+				.isEqualTo(100);
 	}
 
 	@Test

@@ -43,9 +43,4 @@ public record RulesProperties(
 					+ "rules.before-assignment-fee-paise and rules.after-acceptance-fee-paise");
 		}
 	}
-
-	/** Worker share of the pre-tax service value under the commission model. */
-	public int commissionPayPaise(long servicePaise) {
-		return Math.toIntExact((servicePaise * (10_000 - commissionBasisPoints) + 5_000) / 10_000);
-	}
 }

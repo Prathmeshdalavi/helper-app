@@ -7,11 +7,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.helper_backend.common.persistence.Db;
-import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.config.RulesProperties;
 import com.helper_backend.modules.visit.VisitService;
 
 import java.time.Clock;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /**
  * Self-healing: drops unpaid drafts, expires unanswered offers, and cancels with a full refund any
@@ -25,34 +27,38 @@ public class BookingMaintenanceJob {
 	private final Db db;
 	private final BookingService bookings;
 	private final TransactionTemplate tx;
-	private final PlatformProperties.Booking rules;
 	private final Clock clock;
 
 	private final RulesProperties business;
 	private final VisitService visits;
 
-	public BookingMaintenanceJob(Db db, BookingService bookings, TransactionTemplate tx, PlatformProperties props,
-			Clock clock, RulesProperties business, VisitService visits) {
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
+	public BookingMaintenanceJob(Db db, BookingService bookings, TransactionTemplate tx, Clock clock, RulesProperties business, VisitService visits,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.business = business;
 		this.visits = visits;
 		this.db = db;
 		this.bookings = bookings;
 		this.tx = tx;
-		this.rules = props.booking();
 		this.clock = clock;
 	}
 
 	@Scheduled(fixedDelayString = "${platform.maintenance-interval:60s}", initialDelayString = "30s")
 	public void run() {
 		var now = clock.instant();
+		ConfigSnapshot config = configuration.current();
 		db.update("UPDATE job_offers SET status = 'EXPIRED' WHERE status = 'PENDING' AND expires_at < ?", now);
 		sweep("SELECT id FROM bookings WHERE status = 'PENDING_PAYMENT' AND created_at < ? LIMIT 100",
-				now.minus(rules.paymentWindow()), "PENDING_PAYMENT");
+				now.minusSeconds(60L * config.get(settings.paymentWindowMinutes)), "PENDING_PAYMENT");
 		sweep("SELECT id FROM bookings WHERE status = 'CONFIRMED' AND start_at < ? LIMIT 100",
-				now.minus(rules.unassignedTimeout()), "CONFIRMED");
+				now.minusSeconds(60L * config.get(settings.unassignedTimeoutMinutes)), "CONFIRMED");
 		// An instant visit nobody takes within the allocation window is refunded in full.
 		sweep("SELECT id FROM bookings WHERE status = 'CONFIRMED' AND kind = 'INSTANT' AND updated_at < ? LIMIT 100",
-				now.minus(business.allocationTimeout()), "CONFIRMED");
+				now.minusSeconds(config.get(settings.allocationTimeoutSeconds)), "CONFIRMED");
 		visits.sweep();
 		db.update("DELETE FROM location_history WHERE recorded_at < ?", now.minus(business.locationRetention()));
 		db.update("DELETE FROM chat_messages c WHERE c.created_at < ? AND NOT EXISTS "

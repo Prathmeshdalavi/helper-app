@@ -12,6 +12,9 @@ import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.util.Money;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /** Every balance change happens under a row lock and writes a ledger line in the same transaction. */
 @Service
@@ -20,13 +23,15 @@ public class WalletService {
 
 	public static final int MIN_TOPUP_PAISE = 5_000;
 	public static final int MAX_TOPUP_PAISE = 1_000_000;
-	static final int BONUS_THRESHOLD_PAISE = 50_000;
-	static final int BONUS_PERCENT = 5;
 
 	private final Db db;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
 
-	public WalletService(Db db) {
+	public WalletService(Db db, ConfigurationService configuration, SettingCatalog settings) {
 		this.db = db;
+		this.configuration = configuration;
+		this.settings = settings;
 	}
 
 	public Map<String, Object> view(UUID userId) {
@@ -37,16 +42,24 @@ public class WalletService {
 		out.put("balance", Money.rupees(w.lng("cash_paise") + w.lng("bonus_paise")));
 		out.put("minTopUp", Money.rupees(MIN_TOPUP_PAISE));
 		out.put("maxTopUp", Money.rupees(MAX_TOPUP_PAISE));
-		out.put("bonusThreshold", Money.rupees(BONUS_THRESHOLD_PAISE));
-		out.put("bonusPercent", BONUS_PERCENT);
+		ConfigSnapshot config = configuration.current();
+		out.put("bonusThreshold", Money.rupees(config.get(settings.topUpBonusThresholdPaise)));
+		out.put("bonusPercent", config.get(settings.topUpBonusPercent));
 		out.put("entries", db.json("SELECT title, detail, amount_paise AS \"amountPaise\", created_at AS \"at\" "
 				+ "FROM wallet_entries WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", userId));
 		return out;
 	}
 
 	/** The app rounds the bonus down to whole rupees. */
-	public static long bonusFor(long amountPaise) {
-		return amountPaise >= BONUS_THRESHOLD_PAISE ? amountPaise * BONUS_PERCENT / 100 / 100 * 100 : 0;
+	private static long bonusFor(long amountPaise, int thresholdPaise, int percent) {
+		return amountPaise >= thresholdPaise ? amountPaise * percent / 100 / 100 * 100 : 0;
+	}
+
+	/** Money already in a wallet stays spendable; only adding more can be switched off. */
+	public void requireTopUpEnabled() {
+		if (!configuration.current().get(settings.walletTopUpEnabled)) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "Adding money is not available right now");
+		}
 	}
 
 	/** Spends cash first, then bonus. */
@@ -67,12 +80,14 @@ public class WalletService {
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void topUp(UUID userId, long amountPaise) {
 		lock(userId);
-		long bonus = bonusFor(amountPaise);
+		ConfigSnapshot config = configuration.current();
+		int percent = config.get(settings.topUpBonusPercent);
+		long bonus = bonusFor(amountPaise, config.get(settings.topUpBonusThresholdPaise), percent);
 		db.update("UPDATE wallets SET cash_paise = cash_paise + ?, bonus_paise = bonus_paise + ?, updated_at = now() "
 				+ "WHERE user_id = ?", amountPaise, bonus, userId);
 		entry(userId, "Added to wallet", null, amountPaise, null);
 		if (bonus > 0) {
-			entry(userId, "Bonus on top-up", BONUS_PERCENT + "% extra", bonus, null);
+			entry(userId, "Bonus on top-up", percent + "% extra", bonus, null);
 		}
 	}
 

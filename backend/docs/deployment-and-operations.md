@@ -84,6 +84,9 @@ WAL archiving (or a managed database with point-in-time recovery), and keep copi
 1. Take a backup. 2. Deploy the new image; Flyway migrates on start. 3. Wait for readiness. 4. Smoke test
 sign-in, catalog and a booking.
 
+PostGIS is optional. If it is installed later, restart the backend so that the spatial indexes are created.
+V14 adds one table, one view, columns and triggers, and extends the booking total check with travel; see [business configuration](business-configuration.md).
+
 Rollback: redeploy the previous image tag. Migrations are forward only. V1 to V13 remove no rows, but **a build
 from before V13 cannot read the encrypted contact, reference, nominee and birth date values, or anything
 encrypted after V13**, so going back means restoring the backup taken in step 1. An older

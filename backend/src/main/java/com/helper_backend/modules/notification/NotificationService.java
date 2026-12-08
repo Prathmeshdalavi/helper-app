@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.provider.Providers;
 import com.helper_backend.common.security.Crypto;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 import com.helper_backend.modules.auth.service.SmsSender;
 
 /**
@@ -32,54 +34,19 @@ public class NotificationService {
 	private static final Duration LEASE = Duration.ofMinutes(5);
 
 	/** Message key to text in English, Hindi and Marathi, in that order. */
-	private static final Map<String, List<String>> TEXT = Map.ofEntries(
-			Map.entry("BOOKING_CONFIRMED", List.of("Your booking is confirmed.",
-					"आपकी बुकिंग पक्की हो गई है।",
-					"तुमचे बुकिंग निश्चित झाले आहे.")),
-			Map.entry("BOOKING_ASSIGNED", List.of("An expert has accepted your booking.",
-					"एक्सपर्ट ने आपकी बुकिंग स्वीकार कर ली है।",
-					"तज्ज्ञाने तुमचे बुकिंग स्वीकारले आहे.")),
-			Map.entry("BOOKING_ARRIVED", List.of("Your expert has arrived.",
-					"आपका एक्सपर्ट पहुँच गया है।",
-					"तुमचे तज्ज्ञ पोहोचले आहेत.")),
-			Map.entry("BOOKING_IN_PROGRESS", List.of("Your visit has started.",
-					"आपकी विज़िट शुरू हो गई है।",
-					"तुमची भेट सुरू झाली आहे.")),
-			Map.entry("BOOKING_COMPLETED", List.of("Your visit is complete.",
-					"आपकी विज़िट पूरी हो गई है।",
-					"तुमची भेट पूर्ण झाली आहे.")),
-			Map.entry("BOOKING_CANCELLED", List.of("The booking was cancelled.",
-					"बुकिंग रद्द कर दी गई है।",
-					"बुकिंग रद्द करण्यात आले आहे.")),
-			Map.entry("JOB_ASSIGNED", List.of("This visit is yours.",
-					"यह विज़िट आपकी है।",
-					"ही भेट तुमची आहे.")),
-			Map.entry("JOB_CANCELLED", List.of("The booking was cancelled.",
-					"बुकिंग रद्द कर दी गई है।",
-					"बुकिंग रद्द करण्यात आले आहे.")),
-			Map.entry("JOB_RESCHEDULED", List.of("The customer moved this visit to another time.",
-					"ग्राहक ने विज़िट का समय बदल दिया है।",
-					"ग्राहकाने भेटीची वेळ बदलली आहे.")),
-			Map.entry("JOB_REMOVED", List.of("This visit was given to someone else.",
-					"यह विज़िट किसी और को दे दी गई है।",
-					"ही भेट दुसऱ्याला देण्यात आली आहे.")),
-			Map.entry("VISIT_REMINDER", List.of("Your visit starts soon.",
-					"आपकी विज़िट जल्द शुरू होगी।",
-					"तुमची भेट लवकरच सुरू होईल.")),
-			Map.entry("VISIT_OVERDUE", List.of("This visit is running late. Please confirm you are safe.",
-					"विज़िट तय समय से ज़्यादा चल रही है। कृपया बताएँ कि आप सुरक्षित हैं।",
-					"भेट ठरलेल्या वेळेपेक्षा जास्त चालू आहे. तुम्ही सुरक्षित आहात ते कळवा.")));
-
-	private static final List<String> LANGUAGES = List.of("English", "Hindi", "Marathi");
-
 	private final Db db;
 	private final Providers.Push push;
 	private final Clock clock;
 
 	private final SmsSender sms;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
 	private final Crypto crypto;
 
-	public NotificationService(Db db, Providers.Push push, SmsSender sms, Crypto crypto, Clock clock) {
+	public NotificationService(Db db, Providers.Push push, SmsSender sms, Crypto crypto, Clock clock,
+			ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.sms = sms;
 		this.crypto = crypto;
 		this.db = db;
@@ -89,7 +56,7 @@ public class NotificationService {
 
 	/** Tells the customer, and the expert too when a visit is given or taken away. */
 	public void bookingStatus(UUID bookingId, String status) {
-		if (!TEXT.containsKey("BOOKING_" + status)) {
+		if (!NotificationTemplates.TEXT.containsKey("BOOKING_" + status)) {
 			return;
 		}
 		db.find("SELECT customer_id, expert_id, service_title FROM bookings WHERE id = ?", bookingId).ifPresent(b -> {
@@ -108,7 +75,8 @@ public class NotificationService {
 		String language = db.find("SELECT coalesce((SELECT language FROM notification_preferences WHERE user_id = u.id), "
 				+ "(SELECT language FROM experts WHERE user_id = u.id), 'English') AS language FROM users u WHERE u.id = ?",
 				user).map(r -> r.str("language")).orElse("English");
-		String body = TEXT.get(type).get(Math.max(0, LANGUAGES.indexOf(language)));
+		String spoken = NotificationTemplates.LANGUAGES.contains(language) ? language : "English";
+		String body = (String) configuration.current().get(settings.require(NotificationTemplates.key(type, spoken)));
 		UUID id = UUID.randomUUID();
 		int added = db.update("INSERT INTO notifications (id, user_id, type, title, body, booking_id, dedupe_key) "
 				+ "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (dedupe_key) DO NOTHING", id, user, type, title, body,

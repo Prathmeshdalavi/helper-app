@@ -69,6 +69,7 @@ public class PaymentController {
 			@Valid @RequestBody TopUpRequest req) {
 		UUID user = CurrentUser.id(jwt);
 		limiter.hit("topup", user.toString(), 20, Duration.ofHours(1));
+		wallet.requireTopUpEnabled();
 		return ApiResponse.ok(idempotency.run(user, "topup", key, req,
 				() -> payments.charge(user, "TOPUP", null, null, req.amount() * 100, req.payment(), null)));
 	}

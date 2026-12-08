@@ -17,7 +17,7 @@ import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.security.Crypto;
 import com.helper_backend.common.provider.Providers;
 import com.helper_backend.common.util.PhoneNumbers;
-import com.helper_backend.config.RulesProperties;
+import com.helper_backend.modules.pricing.PricingService;
 import com.helper_backend.modules.payment.service.PaymentService;
 
 /** Emergency contacts, blocking, complaints, consent records and masked calls. */
@@ -29,18 +29,18 @@ public class SafetyService {
 
 	private final Db db;
 	private final Audit audit;
-	private final RulesProperties rules;
+	private final PricingService pricing;
 	private final PaymentService payments;
 	private final Providers.MaskedCalling calling;
 	private final Clock clock;
 	private final Crypto crypto;
 
-	public SafetyService(Db db, Audit audit, RulesProperties rules, PaymentService payments,
+	public SafetyService(Db db, Audit audit, PricingService pricing, PaymentService payments,
 			Providers.MaskedCalling calling, Crypto crypto, Clock clock) {
 		this.crypto = crypto;
 		this.db = db;
 		this.audit = audit;
-		this.rules = rules;
+		this.pricing = pricing;
 		this.payments = payments;
 		this.calling = calling;
 		this.clock = clock;
@@ -92,11 +92,12 @@ public class SafetyService {
 	public Map<String, Object> complain(UUID user, UUID bookingId, String category, String description) {
 		Db.Row b = participant(user, bookingId);
 		Instant ended = b.time("completed_at") != null ? b.time("completed_at") : b.time("cancelled_at");
+		int window = pricing.terms(b).policy().complaintWindowHours();
 		// Safety concerns are accepted at any time.
 		if (!"SAFETY".equals(category) && ended != null
-				&& ended.plus(rules.complaintWindow()).isBefore(clock.instant())) {
+				&& ended.plusSeconds(3600L * window).isBefore(clock.instant())) {
 			throw new ApiException(ErrorCode.INVALID_STATE,
-					"Complaints can be raised within " + rules.complaintWindow().toHours() + " hours of the visit");
+					"Complaints can be raised within " + window + " hours of the visit");
 		}
 		UUID id = UUID.randomUUID();
 		if (db.update("INSERT INTO complaints (id, booking_id, user_id, category, description) VALUES (?, ?, ?, ?, ?) "

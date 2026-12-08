@@ -20,8 +20,6 @@ import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.storage.FileStore;
 import com.helper_backend.common.util.Money;
-import com.helper_backend.config.PlatformProperties;
-import com.helper_backend.config.RulesProperties;
 import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.modules.onboarding.OnboardingService;
 import com.helper_backend.config.Geo;
@@ -29,6 +27,10 @@ import com.helper_backend.config.VisitProperties;
 import com.helper_backend.modules.auth.service.RateLimiter;
 import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.booking.service.ScheduleRules;
+import com.helper_backend.modules.configuration.ConfigSnapshot;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.pricing.PricingService;
 
 /**
  * Dispatch and the live job. The app polls for an offer and the server hands out the oldest due
@@ -40,10 +42,8 @@ import com.helper_backend.modules.booking.service.ScheduleRules;
 public class JobService {
 
 	/** How long a customer's chosen helper gets the visit before it opens to everyone. */
-	private static final Duration PREFERRED_HEAD_START = Duration.ofMinutes(2);
 	/** Older positions are ignored; the apps do not send location yet. */
 	private static final Duration LOCATION_FRESH = Duration.ofSeconds(60);
-	private static final Duration INITIAL_RADIUS_FOR = Duration.ofSeconds(60);
 	private static final int STREAK_DAYS = 6;
 	private static final int STREAK_COINS = 5;
 	private static final int PERFECT_JOB_COINS = 3;
@@ -55,20 +55,23 @@ public class JobService {
 	private final ScheduleRules schedule;
 	private final RateLimiter limiter;
 	private final Audit audit;
-	private final PlatformProperties.Booking rules;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+	private final PricingService pricing;
 	private final Clock clock;
 
-	private final RulesProperties business;
 	private final LedgerService ledger;
 	private final OnboardingService onboarding;
 	private final VisitProperties visit;
 
 	public JobService(Db db, ExpertService experts, FileStore files, BookingLog bookingLog, ScheduleRules schedule,
-			RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock, RulesProperties business,
-			LedgerService ledger, OnboardingService onboarding, VisitProperties visit) {
+			RateLimiter limiter, Audit audit, Clock clock, LedgerService ledger, OnboardingService onboarding,
+			VisitProperties visit, ConfigurationService configuration, SettingCatalog settings, PricingService pricing) {
+		this.configuration = configuration;
+		this.settings = settings;
+		this.pricing = pricing;
 		this.onboarding = onboarding;
 		this.visit = visit;
-		this.business = business;
 		this.ledger = ledger;
 		this.db = db;
 		this.experts = experts;
@@ -77,7 +80,6 @@ public class JobService {
 		this.schedule = schedule;
 		this.limiter = limiter;
 		this.audit = audit;
-		this.rules = props.booking();
 		this.clock = clock;
 	}
 
@@ -93,10 +95,16 @@ public class JobService {
 		if (!e.bool("online") || liveJob(expert) != null) {
 			return null;
 		}
+		ConfigSnapshot config = configuration.current();
+		int dailyLimit = config.get(settings.maxDailyMinutes);
+		long workedToday = dailyLimit == 0 ? 0 : db.count("SELECT coalesce(sum(minutes + extra_minutes), 0) FROM bookings "
+				+ "WHERE expert_id = ? AND status = 'COMPLETED' AND completed_at >= ?", expert,
+				schedule.today().atStartOfDay(schedule.zone()).toInstant());
 		var due = db.find("""
 				SELECT b.* FROM bookings b
 				 WHERE b.status = 'CONFIRMED' AND b.start_at <= ? AND b.customer_id <> ?
-				   AND (?::boolean OR b.service_title NOT IN ('Baby care', 'Elder care'))
+				   AND (?::boolean OR NOT (b.service_title = ANY(string_to_array(?, ','))))
+				   AND (?::int = 0 OR ?::bigint + b.minutes <= ?::int)
 				   AND (b.preferred_expert_id IS NULL OR b.preferred_expert_id = ? OR b.updated_at <= ?)
 				   AND NOT EXISTS (SELECT 1 FROM job_offers o WHERE o.booking_id = b.id AND o.expert_id = ?)
 				   AND NOT EXISTS (SELECT 1 FROM user_blocks x
@@ -107,7 +115,7 @@ public class JobService {
 				           AND 12742 * asin(least(1, sqrt(
 				                 power(sin(radians(b.latitude - me.latitude) / 2), 2) + cos(radians(me.latitude))
 				                 * cos(radians(b.latitude)) * power(sin(radians(b.longitude - me.longitude) / 2), 2))))
-				               > CASE WHEN b.updated_at > ? THEN 3 ELSE 5 END))
+				               > CASE WHEN b.updated_at > ? THEN ?::int ELSE ?::int END))
 				   AND (b.latitude IS NULL OR NOT EXISTS (SELECT 1 FROM expert_zones z WHERE z.expert_id = ?)
 				        OR EXISTS (SELECT 1 FROM expert_zones z JOIN service_zones s ON s.id = z.zone_id AND s.active
 				                    WHERE z.expert_id = ? AND 12742 * asin(least(1, sqrt(
@@ -116,24 +124,22 @@ public class JobService {
 				                          <= s.radius_km))
 				 ORDER BY (b.preferred_expert_id = ?) DESC NULLS LAST, b.start_at
 				 LIMIT 1 FOR SHARE OF b SKIP LOCKED
-				""", now.plus(rules.dispatchLead()), expert, onboarding.clearedForHighRisk(expert), expert, now.minus(PREFERRED_HEAD_START), expert, expert,
-				expert, expert, now.minus(LOCATION_FRESH), now.minus(INITIAL_RADIUS_FOR), expert, expert, expert);
+				""", now.plusSeconds(60L * config.get(settings.dispatchLeadMinutes)), expert,
+				onboarding.clearedForHighRisk(expert), String.join(",", config.get(settings.highRiskServices)),
+				dailyLimit, workedToday, dailyLimit, expert,
+				now.minusSeconds(config.get(settings.preferredHeadStartSeconds)), expert, expert, expert, expert,
+				now.minusSeconds(config.get(settings.locationFreshSeconds)),
+				now.minusSeconds(config.get(settings.expandAfterSeconds)), config.get(settings.initialRadiusKm),
+				config.get(settings.expandedRadiusKm), expert, expert, expert);
 		if (due.isEmpty()) {
 			return null;
 		}
 		Db.Row b = due.get();
-		LocalDate day = LocalDate.ofInstant(b.time("start_at"), schedule.zone());
 		UUID offerId = UUID.randomUUID();
 		db.update("INSERT INTO job_offers (id, booking_id, expert_id, status, pay_paise, expires_at) "
 				+ "VALUES (?, ?, ?, 'PENDING', ?, ?)", offerId, b.uuid("id"), expert,
-				pay(expert, b.num("service_paise"), b.num("minutes"), day), now.plus(rules.offerTtl()));
+				pricing.workerPay(b, expert, experts.level(expert), false), now.plusSeconds(config.get(settings.offerTtlSeconds)));
 		return offerView(db.require("Offer", "SELECT * FROM job_offers WHERE id = ?", offerId));
-	}
-
-	private int pay(UUID expert, long servicePaise, int minutes, LocalDate day) {
-		return business.earningsModel() == RulesProperties.EarningsModel.COMMISSION
-				? business.commissionPayPaise(servicePaise)
-				: experts.level(expert).payPaise(minutes, day);
 	}
 
 	public Map<String, Object> accept(UUID expert, UUID offerId) {
@@ -239,16 +245,18 @@ public class JobService {
 				|| !b.list("done_tasks").containsAll(JobTasks.forService(b.str("service_title")))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Finish every task and take the after photo first");
 		}
+		if (checkOutCode == null && pricing.terms(b).policy().completionCodeRequired()) {
+			throw new ApiException(ErrorCode.CODE_INVALID, "Ask the customer for the completion code");
+		}
 		if (checkOutCode != null && !b.str("check_out_code").equals(checkOutCode)) {
 			limiter.hit("outcode", id.toString(), 5, Duration.ofMinutes(15));
 			throw new ApiException(ErrorCode.CODE_INVALID, "That code does not match");
 		}
 		LocalDate today = schedule.today();
-		LocalDate day = LocalDate.ofInstant(b.time("start_at"), schedule.zone());
 		// Paid extra time is paid to the expert at the same rate.
 		int pay = b.num("expert_pay_paise");
 		if (b.num("extra_minutes") > 0) {
-			pay += pay(expert, b.num("extra_paise"), b.num("extra_minutes"), day);
+			pay += pricing.workerPay(b, expert, experts.level(expert), true);
 		}
 		db.update("UPDATE bookings SET status = 'COMPLETED', completed_at = now(), expert_pay_paise = ?, "
 				+ "updated_at = now() WHERE id = ?", pay, id);
@@ -360,7 +368,7 @@ public class JobService {
 		job.put("service", b.str("service_title"));
 		job.put("area", area(b.str("address_line2")));
 		job.put("distanceKm", distance);
-		job.put("etaMinutes", distance == null ? rules.defaultEtaMinutes() : (int) Math.max(3, Math.round(distance * 6)));
+		job.put("etaMinutes", distance == null ? configuration.current().get(settings.defaultEtaMinutes) : (int) Math.max(3, Math.round(distance * 6)));
 		job.put("startAt", b.time("start_at"));
 		job.put("durationMinutes", b.num("minutes") + b.num("extra_minutes"));
 		job.put("pay", Money.rupees(payPaise));

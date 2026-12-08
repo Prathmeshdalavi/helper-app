@@ -1,7 +1,5 @@
 package com.helper_backend.modules.helper.domain;
 
-import java.time.DayOfWeek;
-import java.time.LocalDate;
 
 /** Copy of the worker app's rate card (rupees). The server decides pay; the app only displays it. */
 public enum ExpertLevel {
@@ -32,24 +30,7 @@ public enum ExpertLevel {
 		this.weekendMinimum = weekendMinimum;
 	}
 
-	public static ExpertLevel forCoins(long coins) {
-		ExpertLevel found = SEED;
-		for (ExpertLevel level : values()) {
-			if (coins >= level.coinsNeeded) {
-				found = level;
-			}
-		}
-		return found;
-	}
-
 	public ExpertLevel next() {
 		return ordinal() + 1 < values().length ? values()[ordinal() + 1] : null;
-	}
-
-	/** Pay for a visit: the level's hourly total pro-rated, rounded to whole rupees. Returned in paise. */
-	public int payPaise(int minutes, LocalDate day) {
-		boolean weekend = day.getDayOfWeek() == DayOfWeek.SATURDAY || day.getDayOfWeek() == DayOfWeek.SUNDAY;
-		int hourly = weekend ? weekendHourly : weekdayHourly;
-		return (int) Math.round(hourly * minutes / 60.0) * 100;
 	}
 }
