@@ -16,6 +16,7 @@ import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.util.Money;
 import com.helper_backend.config.PlatformProperties;
+import com.helper_backend.config.RulesProperties;
 
 /** Server side copy of the schedule screen's rules: half-hour slots, peak surcharge, lead time, tax. */
 @Component
@@ -27,7 +28,10 @@ public class ScheduleRules {
 	private final PlatformProperties.Booking rules;
 	private final Clock clock;
 
-	public ScheduleRules(PlatformProperties props, Clock clock) {
+	private final RulesProperties business;
+
+	public ScheduleRules(PlatformProperties props, Clock clock, RulesProperties business) {
+		this.business = business;
 		this.rules = props.booking();
 		this.clock = clock;
 	}
@@ -38,6 +42,15 @@ public class ScheduleRules {
 
 	public LocalDate today() {
 		return LocalDate.ofInstant(clock.instant(), zone());
+	}
+
+	/** Instant visits only start inside operating hours (scheduled slots already do). */
+	public void requireOpenNow() {
+		int hour = ZonedDateTime.ofInstant(clock.instant(), zone()).getHour();
+		if (business.enforceOperatingHours() && (hour < business.opensAtHour() || hour >= business.closesAtHour())) {
+			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "We take instant bookings from "
+					+ business.opensAtHour() + ":00 to " + business.closesAtHour() + ":00");
+		}
 	}
 
 	/** 7-9 am and 6-8 pm, both ends included. */

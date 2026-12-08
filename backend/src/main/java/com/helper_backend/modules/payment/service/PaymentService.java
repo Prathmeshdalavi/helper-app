@@ -14,6 +14,7 @@ import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
+import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.common.security.Crypto;
 import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.modules.booking.service.BookingLog;
@@ -43,8 +44,11 @@ public class PaymentService {
 	private final ObjectMapper json;
 	private final Clock clock;
 
+	private final LedgerService ledger;
+
 	public PaymentService(Db db, WalletService wallet, PaymentGateway gateway, BookingLog bookingLog, Audit audit,
-			PlatformProperties props, ObjectMapper json, Clock clock) {
+			PlatformProperties props, ObjectMapper json, Clock clock, LedgerService ledger) {
+		this.ledger = ledger;
 		this.db = db;
 		this.wallet = wallet;
 		this.gateway = gateway;
@@ -138,6 +142,9 @@ public class PaymentService {
 		boolean stale = "FAILED".equals(current);
 		UUID userId = p.uuid("user_id");
 		int amount = p.num("amount_paise");
+		if (!"WALLET".equals(p.str("method"))) {
+			ledger.received(paymentId, userId, p.uuid("booking_id"), amount);
+		}
 		if ("TOPUP".equals(p.str("purpose"))) {
 			setStatus(paymentId, "SUCCEEDED");
 			wallet.topUp(userId, amount);
@@ -174,6 +181,9 @@ public class PaymentService {
 			wallet.refund(payment.uuid("user_id"), amountPaise, title, payment.uuid("booking_id"));
 		} else {
 			done = gateway.refund(payment.str("provider_ref"), amountPaise);
+			if (done) {
+				ledger.refundedToSource(payment.uuid("id"), payment.uuid("user_id"), payment.uuid("booking_id"), amountPaise);
+			}
 		}
 		db.update("INSERT INTO refunds (user_id, booking_id, payment_id, amount_paise, destination, status) "
 				+ "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (payment_id) DO NOTHING", payment.uuid("user_id"),

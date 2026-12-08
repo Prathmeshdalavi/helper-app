@@ -8,6 +8,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.config.PlatformProperties;
+import com.helper_backend.config.RulesProperties;
 
 import java.time.Clock;
 
@@ -26,8 +27,11 @@ public class BookingMaintenanceJob {
 	private final PlatformProperties.Booking rules;
 	private final Clock clock;
 
+	private final RulesProperties business;
+
 	public BookingMaintenanceJob(Db db, BookingService bookings, TransactionTemplate tx, PlatformProperties props,
-			Clock clock) {
+			Clock clock, RulesProperties business) {
+		this.business = business;
 		this.db = db;
 		this.bookings = bookings;
 		this.tx = tx;
@@ -43,6 +47,12 @@ public class BookingMaintenanceJob {
 				now.minus(rules.paymentWindow()), "PENDING_PAYMENT");
 		sweep("SELECT id FROM bookings WHERE status = 'CONFIRMED' AND start_at < ? LIMIT 100",
 				now.minus(rules.unassignedTimeout()), "CONFIRMED");
+		// An instant visit nobody takes within the allocation window is refunded in full.
+		sweep("SELECT id FROM bookings WHERE status = 'CONFIRMED' AND kind = 'INSTANT' AND updated_at < ? LIMIT 100",
+				now.minus(business.allocationTimeout()), "CONFIRMED");
+		db.update("DELETE FROM location_history WHERE recorded_at < ?", now.minus(business.locationRetention()));
+		db.update("DELETE FROM chat_messages c WHERE c.created_at < ? AND NOT EXISTS "
+				+ "(SELECT 1 FROM complaints x WHERE x.booking_id = c.booking_id)", now.minus(business.chatRetention()));
 		db.update("DELETE FROM idempotency_keys WHERE created_at < ?", now.minusSeconds(2 * 86_400));
 	}
 

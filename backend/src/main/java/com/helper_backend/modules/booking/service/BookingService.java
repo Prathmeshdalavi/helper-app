@@ -22,6 +22,7 @@ import com.helper_backend.common.util.Money;
 import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.modules.address.service.AddressService;
 import com.helper_backend.modules.auth.service.RateLimiter;
+import com.helper_backend.modules.zone.ZoneService;
 import com.helper_backend.modules.booking.dto.BookingRequests;
 import com.helper_backend.modules.booking.dto.CreateBookingRequest;
 import com.helper_backend.modules.payment.dto.PayRequest;
@@ -46,8 +47,12 @@ public class BookingService {
 	private final Clock clock;
 	private final SecureRandom random = new SecureRandom();
 
+	private final ZoneService zones;
+
 	public BookingService(Db db, ScheduleRules schedule, BookingViews views, BookingLog log, AddressService addresses,
-			PaymentService payments, RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock) {
+			PaymentService payments, RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock,
+			ZoneService zones) {
+		this.zones = zones;
 		this.db = db;
 		this.schedule = schedule;
 		this.views = views;
@@ -126,6 +131,9 @@ public class BookingService {
 		limiter.hit("book", customer.toString(), 30, Duration.ofHours(1));
 		requireService(req.serviceTitle());
 		boolean instant = "INSTANT".equals(req.kind());
+		if (instant) {
+			schedule.requireOpenNow();
+		}
 		Db.Row option = db.find("SELECT price_paise, original_price_paise FROM booking_options "
 				+ "WHERE kind = ? AND minutes = ? AND active", instant ? "INSTANT" : "SCHEDULE", req.minutes())
 				.orElseThrow(() -> new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
@@ -153,6 +161,7 @@ public class BookingService {
 				option.num("original_price_paise") + surcharge, fee, tax, service + fee + tax, address.str("label"),
 				address.str("line1"), address.str("line2"), address.dbl("latitude"), address.dbl("longitude"),
 				preferred, instant ? rules.defaultEtaMinutes() : null, code(), code());
+		zones.requireServiceable(id);
 		log.status(id, "PENDING_PAYMENT", customer);
 		return get(customer, id);
 	}

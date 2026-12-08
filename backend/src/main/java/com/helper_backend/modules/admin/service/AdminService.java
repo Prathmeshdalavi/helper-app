@@ -18,7 +18,9 @@ import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.modules.admin.dto.AdminRequests;
 import com.helper_backend.modules.booking.service.BookingService;
 import com.helper_backend.modules.booking.service.ScheduleRules;
+import com.helper_backend.config.RulesProperties;
 import com.helper_backend.modules.helper.service.EarningsService;
+import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.modules.helper.service.ExpertLifeService;
 import com.helper_backend.modules.helper.service.ExpertService;
 
@@ -42,8 +44,14 @@ public class AdminService {
 	private final ScheduleRules schedule;
 	private final PlatformProperties props;
 
+	private final RulesProperties business;
+	private final LedgerService ledger;
+
 	public AdminService(Db db, Audit audit, FileStore files, BookingService bookings, ExpertService experts,
-			ExpertLifeService life, EarningsService earnings, ScheduleRules schedule, PlatformProperties props) {
+			ExpertLifeService life, EarningsService earnings, ScheduleRules schedule, PlatformProperties props,
+			RulesProperties business, LedgerService ledger) {
+		this.business = business;
+		this.ledger = ledger;
 		this.db = db;
 		this.audit = audit;
 		this.files = files;
@@ -57,8 +65,11 @@ public class AdminService {
 
 	/** Removing a number from ADMIN_PHONES takes effect immediately, not at token expiry. */
 	public void guard(UUID admin) {
-		var row = db.find("SELECT phone_e164 FROM users WHERE id = ? AND status = 'ACTIVE' AND role = 'ADMIN'", admin);
-		if (row.isEmpty() || !props.admin().phones().contains(PhoneNumbers.toNational(row.get().str("phone_e164")))) {
+		var row = db.find("SELECT u.phone_e164, a.user_id AS account FROM users u "
+				+ "LEFT JOIN admin_accounts a ON a.user_id = u.id AND a.active "
+				+ "WHERE u.id = ? AND u.status = 'ACTIVE' AND u.role = 'ADMIN'", admin);
+		if (row.isEmpty() || (row.get().uuid("account") == null
+				&& !props.admin().phones().contains(PhoneNumbers.toNational(row.get().str("phone_e164"))))) {
 			throw new ApiException(ErrorCode.FORBIDDEN, "Administrator access is not available");
 		}
 	}
@@ -261,7 +272,7 @@ public class AdminService {
 	 */
 	public Map<String, Object> createPayout(UUID admin, UUID expert, int amountRupees) {
 		guard(admin);
-		UUID id = earnings.weeklyPayout(expert, amountRupees);
+		UUID id = earnings.weeklyPayout(admin, expert, amountRupees);
 		audit.record(admin, "WEEKLY_PAYOUT_CREATED", "payout", id, String.valueOf(amountRupees));
 		return Map.of("id", id);
 	}
@@ -274,14 +285,41 @@ public class AdminService {
 	}
 
 	/** Records what the bank said. A failed payout puts the money back on the expert's balance. */
+	/** The checker step: a second person (never the one who created it) releases the payout. */
+	public void approvePayout(UUID admin, UUID payout) {
+		guard(admin);
+		if (db.update("UPDATE payouts SET approved_by = ?, approved_at = now(), updated_at = now() "
+				+ "WHERE id = ? AND status = 'processing' AND approved_by IS NULL AND created_by IS DISTINCT FROM ?",
+				admin, payout, admin) == 0) {
+			throw new ApiException(ErrorCode.INVALID_STATE,
+					"Another administrator must approve a processing payout, once");
+		}
+		audit.record(admin, "PAYOUT_APPROVED", "payout", payout, null);
+	}
+
 	public void payoutStatus(UUID admin, UUID payout, String status) {
 		guard(admin);
+		Db.Row row = db.require("Payout", "SELECT p.expert_id, p.amount_paise, p.approved_by, a.hold_until "
+				+ "FROM payouts p LEFT JOIN payout_accounts a ON a.expert_id = p.expert_id "
+				+ "WHERE p.id = ? FOR UPDATE OF p", payout);
+		if ("paid".equals(status)) {
+			if (business.makerChecker() && row.uuid("approved_by") == null) {
+				throw new ApiException(ErrorCode.INVALID_STATE, "This payout has not been approved");
+			}
+			if (row.time("hold_until") != null && row.time("hold_until").isAfter(java.time.Instant.now())) {
+				throw new ApiException(ErrorCode.INVALID_STATE,
+						"The payout account changed recently; payment is on hold");
+			}
+		}
 		if (db.update("UPDATE payouts SET status = ?, updated_at = now() WHERE id = ? AND status = 'processing'",
 				status, payout) == 0) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "This payout is not being processed");
 		}
 		if ("failed".equals(status)) {
 			db.update("DELETE FROM earning_entries WHERE payout_id = ? AND type = 'EARLY_PAYOUT'", payout);
+		}
+		if ("paid".equals(status)) {
+			ledger.payoutPaid(payout, row.uuid("expert_id"), row.num("amount_paise"));
 		}
 		audit.record(admin, "PAYOUT_" + status.toUpperCase(java.util.Locale.ROOT), "payout", payout, null);
 	}

@@ -21,7 +21,11 @@ final class SecurityRules {
 				"/api/v1/auth/refresh",
 				"/api/v1/auth/worker/check-phone",
 				"/api/v1/auth/worker/verify-otp",
-				"/api/v1/auth/admin/verify-otp").permitAll()
+				"/api/v1/auth/admin/verify-otp",
+				// Email, password and authenticator code; refresh and logout use the HttpOnly cookie.
+				"/api/v1/auth/admin/login",
+				"/api/v1/auth/admin/refresh",
+				"/api/v1/auth/admin/logout").permitAll()
 			// Authenticated by an HMAC signature instead of a user token.
 			.requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
 			.requestMatchers(HttpMethod.GET, "/api/v1/system/ping").permitAll()

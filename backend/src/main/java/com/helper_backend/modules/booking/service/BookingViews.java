@@ -12,6 +12,7 @@ import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.util.Money;
 import com.helper_backend.common.util.PhoneNumbers;
 import com.helper_backend.config.PlatformProperties;
+import com.helper_backend.config.RulesProperties;
 
 /** Builds the JSON that mirrors the customer app's Booking, BookingDraft, Bill and Expert models. */
 @Component
@@ -36,7 +37,10 @@ public class BookingViews {
 	private final PlatformProperties.Booking rules;
 	private final Clock clock;
 
-	public BookingViews(PlatformProperties props, Clock clock) {
+	private final RulesProperties business;
+
+	public BookingViews(PlatformProperties props, Clock clock, RulesProperties business) {
+		this.business = business;
 		this.rules = props.booking();
 		this.clock = clock;
 	}
@@ -129,6 +133,9 @@ public class BookingViews {
 	 */
 	public Cancellation cancellation(Db.Row b) {
 		int total = b.num("total_paise");
+		if (business.cancellationPolicy() == RulesProperties.CancellationPolicy.APPROVED) {
+			return approved(b, total);
+		}
 		return switch (b.str("status")) {
 			case "PENDING_PAYMENT" -> new Cancellation(true, true, 0, 0);
 			case "CONFIRMED", "ASSIGNED" -> {
@@ -141,6 +148,26 @@ public class BookingViews {
 			case "ARRIVED" -> new Cancellation(true, false, total, 0);
 			default -> new Cancellation(false, false, 0, 0);
 		};
+	}
+
+	/** The approved rules: see docs/business-rules.md for where they differ from the app text. */
+	private Cancellation approved(Db.Row b, int total) {
+		String status = b.str("status");
+		boolean early = "SCHEDULED".equals(b.str("kind"))
+				&& !clock.instant().isAfter(b.time("start_at").minus(business.scheduledFreeCancellationBefore()));
+		int fee = switch (status) {
+			case "CONFIRMED" -> early ? 0 : business.beforeAssignmentFeePaise();
+			case "ASSIGNED" -> early ? 0 : business.afterAcceptanceFeePaise();
+			case "ARRIVED" -> total / 2;
+			default -> 0;
+		};
+		boolean allowed = status.equals("PENDING_PAYMENT") || status.equals("CONFIRMED") || status.equals("ASSIGNED")
+				|| status.equals("ARRIVED");
+		if (!allowed || status.equals("PENDING_PAYMENT")) {
+			return new Cancellation(allowed, allowed, 0, 0);
+		}
+		fee = Math.min(fee, total);
+		return new Cancellation(true, fee == 0, fee, total - fee);
 	}
 
 	public record Cancellation(boolean allowed, boolean free, int feePaise, int refundPaise) {

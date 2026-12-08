@@ -21,14 +21,16 @@ import com.helper_backend.common.persistence.Db;
 import com.helper_backend.common.storage.FileStore;
 import com.helper_backend.common.util.Money;
 import com.helper_backend.config.PlatformProperties;
+import com.helper_backend.config.RulesProperties;
+import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.modules.auth.service.RateLimiter;
 import com.helper_backend.modules.booking.service.BookingLog;
 import com.helper_backend.modules.booking.service.ScheduleRules;
 
 /**
- * Dispatch and the live job. The app polls for an offer; the server picks the oldest due booking
- * under a row lock (SKIP LOCKED), and unique indexes guarantee one pending offer per expert and per
- * booking and one live job per expert.
+ * Dispatch and the live job. The app polls for an offer and the server hands out the oldest due
+ * visit to every eligible expert who asks. The first to accept wins: accept locks the booking and
+ * withdraws the other offers; unique indexes keep one pending offer and one live job per expert.
  */
 @Service
 @Transactional
@@ -36,6 +38,9 @@ public class JobService {
 
 	/** How long a customer's chosen helper gets the visit before it opens to everyone. */
 	private static final Duration PREFERRED_HEAD_START = Duration.ofMinutes(2);
+	/** Older positions are ignored; the apps do not send location yet. */
+	private static final Duration LOCATION_FRESH = Duration.ofSeconds(60);
+	private static final Duration INITIAL_RADIUS_FOR = Duration.ofSeconds(60);
 	private static final int STREAK_DAYS = 6;
 	private static final int STREAK_COINS = 5;
 	private static final int PERFECT_JOB_COINS = 3;
@@ -50,8 +55,14 @@ public class JobService {
 	private final PlatformProperties.Booking rules;
 	private final Clock clock;
 
+	private final RulesProperties business;
+	private final LedgerService ledger;
+
 	public JobService(Db db, ExpertService experts, FileStore files, BookingLog bookingLog, ScheduleRules schedule,
-			RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock) {
+			RateLimiter limiter, Audit audit, PlatformProperties props, Clock clock, RulesProperties business,
+			LedgerService ledger) {
+		this.business = business;
+		this.ledger = ledger;
 		this.db = db;
 		this.experts = experts;
 		this.files = files;
@@ -79,11 +90,26 @@ public class JobService {
 				SELECT b.* FROM bookings b
 				 WHERE b.status = 'CONFIRMED' AND b.start_at <= ? AND b.customer_id <> ?
 				   AND (b.preferred_expert_id IS NULL OR b.preferred_expert_id = ? OR b.updated_at <= ?)
-				   AND NOT EXISTS (SELECT 1 FROM job_offers o WHERE o.booking_id = b.id
-				                    AND (o.status = 'PENDING' OR o.expert_id = ?))
+				   AND NOT EXISTS (SELECT 1 FROM job_offers o WHERE o.booking_id = b.id AND o.expert_id = ?)
+				   AND NOT EXISTS (SELECT 1 FROM user_blocks x
+				                    WHERE (x.blocker_id = b.customer_id AND x.blocked_id = ?)
+				                       OR (x.blocker_id = ? AND x.blocked_id = b.customer_id))
+				   AND (b.latitude IS NULL OR NOT EXISTS (
+				        SELECT 1 FROM experts me WHERE me.user_id = ? AND me.location_at > ?
+				           AND 12742 * asin(least(1, sqrt(
+				                 power(sin(radians(b.latitude - me.latitude) / 2), 2) + cos(radians(me.latitude))
+				                 * cos(radians(b.latitude)) * power(sin(radians(b.longitude - me.longitude) / 2), 2))))
+				               > CASE WHEN b.updated_at > ? THEN 3 ELSE 5 END))
+				   AND (b.latitude IS NULL OR NOT EXISTS (SELECT 1 FROM expert_zones z WHERE z.expert_id = ?)
+				        OR EXISTS (SELECT 1 FROM expert_zones z JOIN service_zones s ON s.id = z.zone_id AND s.active
+				                    WHERE z.expert_id = ? AND 12742 * asin(least(1, sqrt(
+				                          power(sin(radians(b.latitude - s.latitude) / 2), 2) + cos(radians(s.latitude))
+				                          * cos(radians(b.latitude)) * power(sin(radians(b.longitude - s.longitude) / 2), 2))))
+				                          <= s.radius_km))
 				 ORDER BY (b.preferred_expert_id = ?) DESC NULLS LAST, b.start_at
-				 LIMIT 1 FOR UPDATE OF b SKIP LOCKED
-				""", now.plus(rules.dispatchLead()), expert, expert, now.minus(PREFERRED_HEAD_START), expert, expert);
+				 LIMIT 1 FOR SHARE OF b SKIP LOCKED
+				""", now.plus(rules.dispatchLead()), expert, expert, now.minus(PREFERRED_HEAD_START), expert, expert,
+				expert, expert, now.minus(LOCATION_FRESH), now.minus(INITIAL_RADIUS_FOR), expert, expert, expert);
 		if (due.isEmpty()) {
 			return null;
 		}
@@ -92,8 +118,14 @@ public class JobService {
 		UUID offerId = UUID.randomUUID();
 		db.update("INSERT INTO job_offers (id, booking_id, expert_id, status, pay_paise, expires_at) "
 				+ "VALUES (?, ?, ?, 'PENDING', ?, ?)", offerId, b.uuid("id"), expert,
-				experts.level(expert).payPaise(b.num("minutes"), day), now.plus(rules.offerTtl()));
+				pay(expert, b.num("service_paise"), b.num("minutes"), day), now.plus(rules.offerTtl()));
 		return offerView(db.require("Offer", "SELECT * FROM job_offers WHERE id = ?", offerId));
+	}
+
+	private int pay(UUID expert, long servicePaise, int minutes, LocalDate day) {
+		return business.earningsModel() == RulesProperties.EarningsModel.COMMISSION
+				? business.commissionPayPaise(servicePaise)
+				: experts.level(expert).payPaise(minutes, day);
 	}
 
 	public Map<String, Object> accept(UUID expert, UUID offerId) {
@@ -110,6 +142,7 @@ public class JobService {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Finish your current job first");
 		}
 		db.update("UPDATE job_offers SET status = 'ACCEPTED' WHERE id = ?", offerId);
+		db.update("UPDATE job_offers SET status = 'WITHDRAWN' WHERE booking_id = ? AND status = 'PENDING'", b.uuid("id"));
 		db.update("UPDATE bookings SET status = 'ASSIGNED', expert_id = ?, expert_pay_paise = ?, assigned_at = now(), "
 				+ "updated_at = now() WHERE id = ?", expert, offer.num("pay_paise"), b.uuid("id"));
 		bookingLog.status(b.uuid("id"), "ASSIGNED", expert);
@@ -193,13 +226,15 @@ public class JobService {
 		// Paid extra time is paid to the expert at the same rate.
 		int pay = b.num("expert_pay_paise");
 		if (b.num("extra_minutes") > 0) {
-			pay += experts.level(expert).payPaise(b.num("extra_minutes"), day);
+			pay += pay(expert, b.num("extra_paise"), b.num("extra_minutes"), day);
 		}
 		db.update("UPDATE bookings SET status = 'COMPLETED', completed_at = now(), expert_pay_paise = ?, "
 				+ "updated_at = now() WHERE id = ?", pay, id);
 		db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, booking_id, occurred_on) "
 				+ "VALUES (?, 'JOB', ?, ?, ?) ON CONFLICT DO NOTHING", expert, pay, id, today);
 		awardStreak(expert, today);
+		ledger.visitCompleted(id, b.uuid("customer_id"), expert, (long) b.num("total_paise") + b.num("extra_paise"),
+				b.num("tax_paise"), pay);
 		bookingLog.status(id, "COMPLETED", expert);
 		audit.record(expert, "JOB_COMPLETED", "booking", id, "pay=" + pay);
 		return job(expert, id);

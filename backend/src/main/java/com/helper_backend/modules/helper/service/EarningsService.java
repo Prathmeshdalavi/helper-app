@@ -1,6 +1,7 @@
 package com.helper_backend.modules.helper.service;
 
 import java.time.DayOfWeek;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -17,6 +18,8 @@ import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
+import com.helper_backend.common.provider.Providers;
+import com.helper_backend.config.RulesProperties;
 import com.helper_backend.common.security.Crypto;
 import com.helper_backend.common.util.Money;
 import com.helper_backend.modules.booking.service.ScheduleRules;
@@ -58,7 +61,15 @@ public class EarningsService {
 	private final Crypto crypto;
 	private final Audit audit;
 
-	public EarningsService(Db db, ExpertService experts, ScheduleRules schedule, Crypto crypto, Audit audit) {
+	private final RulesProperties business;
+	private final Providers.BankVerification bank;
+	private final Clock clock;
+
+	public EarningsService(Db db, ExpertService experts, ScheduleRules schedule, Crypto crypto, Audit audit,
+			RulesProperties business, Providers.BankVerification bank, Clock clock) {
+		this.business = business;
+		this.bank = bank;
+		this.clock = clock;
 		this.db = db;
 		this.experts = experts;
 		this.schedule = schedule;
@@ -134,9 +145,13 @@ public class EarningsService {
 			masked = "A/c ****" + account.substring(account.length() - 4) + " (" + ifsc.substring(0, 4) + ")";
 			secret = account + "|" + ifsc;
 		}
+		// Changing an existing destination holds payouts for a while, so a stolen login cannot redirect money.
+		boolean changing = db.count("SELECT count(*) FROM payout_accounts WHERE expert_id = ?", expert) > 0;
 		db.update("INSERT INTO payout_accounts (expert_id, kind, masked, secret) VALUES (?, ?, ?, ?) "
 				+ "ON CONFLICT (expert_id) DO UPDATE SET kind = excluded.kind, masked = excluded.masked, "
 				+ "secret = excluded.secret, updated_at = now()", expert, req.kind(), masked, crypto.encryptText(secret));
+		db.update("UPDATE payout_accounts SET verification_status = ?, hold_until = ? WHERE expert_id = ?",
+				bank.verify(expert), changing ? clock.instant().plus(business.payoutDestinationHold()) : null, expert);
 		audit.record(expert, "PAYOUT_ACCOUNT_CHANGED", "expert", expert, req.kind());
 		return summary(expert, 0);
 	}
@@ -162,7 +177,7 @@ public class EarningsService {
 	}
 
 	/** Created by operations; never more than what is still due. */
-	public UUID weeklyPayout(UUID expert, int amountRupees) {
+	public UUID weeklyPayout(UUID createdBy, UUID expert, int amountRupees) {
 		db.require("Expert", "SELECT user_id FROM experts WHERE user_id = ? FOR UPDATE", expert);
 		long amount = amountRupees * 100L;
 		if (amount <= 0 || amount > month(expert, schedule.today()).remaining(
@@ -171,8 +186,8 @@ public class EarningsService {
 		}
 		UUID id = UUID.randomUUID();
 		LocalDate today = schedule.today();
-		db.update("INSERT INTO payouts (id, expert_id, amount_paise, kind, status, paid_on) "
-				+ "VALUES (?, ?, ?, 'WEEKLY', 'processing', ?)", id, expert, amount, today);
+		db.update("INSERT INTO payouts (id, expert_id, amount_paise, kind, status, paid_on, created_by) "
+				+ "VALUES (?, ?, ?, 'WEEKLY', 'processing', ?, ?)", id, expert, amount, today, createdBy);
 		db.update("INSERT INTO earning_entries (expert_id, type, amount_paise, occurred_on, payout_id) "
 				+ "VALUES (?, 'EARLY_PAYOUT', ?, ?, ?)", expert, amount, today, id);
 		return id;

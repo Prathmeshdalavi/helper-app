@@ -34,6 +34,9 @@ public class OtpChallenge extends BaseEntity {
 	@Column(name = "status", nullable = false, length = 16)
 	private OtpStatus status;
 
+	@Column(name = "locked_at")
+	private Instant lockedAt;
+
 	protected OtpChallenge() {
 	}
 
@@ -74,8 +77,13 @@ public class OtpChallenge extends BaseEntity {
 		attempts++;
 	}
 
-	public void lock() {
+	public Instant getLockedAt() {
+		return lockedAt;
+	}
+
+	public void lock(Instant at) {
 		status = OtpStatus.LOCKED;
+		lockedAt = at;
 	}
 
 	public void expire() {

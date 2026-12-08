@@ -55,6 +55,7 @@ public class AuthService {
 	public SendOtpResponse sendOtp(String phone, String clientIp) {
 		limiter.hit("otp-ip", clientIp, 20, HOUR);
 		limiter.hit("otp-phone", phone, 5, HOUR);
+		limiter.hit("otp-day", phone, 10, Duration.ofDays(1));
 		return otp.issue(PhoneNumbers.toE164(phone));
 	}
 

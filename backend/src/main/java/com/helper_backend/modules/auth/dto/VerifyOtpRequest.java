@@ -16,7 +16,7 @@ public record VerifyOtpRequest(
 		String phone,
 
 		@NotBlank(message = "OTP is required")
-		@Pattern(regexp = "^[0-9]{4}$", message = "OTP must be 4 digits")
+		@Pattern(regexp = "^([0-9]{4}|[0-9]{6})$", message = "Enter the OTP you received")
 		String otp,
 
 		@Size(max = 60, message = "Name must be at most 60 characters")

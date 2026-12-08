@@ -149,17 +149,21 @@ class WorkflowIntegrationTest extends IntegrationTestSupport {
 		assertThat(results).containsExactlyInAnyOrder(200, 409);
 		assertThat(get("/wallet", customer).number("$.data.balance")).isEqualTo(31.75);
 
-		// One waiting visit, two experts polling at once: a single offer.
+		// One waiting visit is broadcast: both experts are offered it, only the first to accept gets it.
 		together(List.<Callable<Integer>>of(
 				() -> get("/experts/me/offers/current", first).status(),
 				() -> get("/experts/me/offers/current", second).status()));
 		assertThat(jdbc.queryForObject("select count(*) from job_offers o join bookings b on b.id = o.booking_id "
-				+ "where b.customer_id = ? and o.status = 'PENDING'", Integer.class, customer.id())).isEqualTo(1);
-		// An empty answer carries no "data" field.
-		Login holder = get("/experts/me/offers/current", first).body().contains("offerId") ? first : second;
-		String offer = get("/experts/me/offers/current", holder).at("$.data.offerId");
-		Callable<Integer> accept = () -> post("/experts/me/offers/" + offer + "/accept", holder, null).status();
-		assertThat(together(List.of(accept, accept))).containsExactlyInAnyOrder(200, 409);
+				+ "where b.customer_id = ? and o.status = 'PENDING'", Integer.class, customer.id())).isEqualTo(2);
+		String firstOffer = get("/experts/me/offers/current", first).at("$.data.offerId");
+		String secondOffer = get("/experts/me/offers/current", second).at("$.data.offerId");
+		assertThat(together(List.<Callable<Integer>>of(
+				() -> post("/experts/me/offers/" + firstOffer + "/accept", first, null).status(),
+				() -> post("/experts/me/offers/" + secondOffer + "/accept", second, null).status())))
+				.containsExactlyInAnyOrder(200, 409);
+
+		Login holder = jdbc.queryForObject("select count(*) from bookings where expert_id = ?", Integer.class,
+				first.id()) > 0 ? first : second;
 
 		// A single overtime place, two experts.
 		String day = java.time.LocalDate.now().plusDays(5 + java.util.concurrent.ThreadLocalRandom.current().nextInt(5000))

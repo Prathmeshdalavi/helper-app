@@ -1,0 +1,90 @@
+package com.helper_backend.modules.ledger;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.helper_backend.common.persistence.Db;
+
+/**
+ * Append-only double entry record of real money. Each business event has one key, so replaying it
+ * (a repeated webhook, a retried request) posts nothing. Wallet-to-booking moves stay inside
+ * CUSTOMER_FUNDS and are not journalled.
+ */
+@Service
+@Transactional(propagation = Propagation.MANDATORY)
+public class LedgerService {
+
+	private record Line(String account, UUID party, long debit, long credit) {
+	}
+
+	private final Db db;
+
+	public LedgerService(Db db) {
+		this.db = db;
+	}
+
+	/** Money arrived from the payment gateway. */
+	public void received(UUID paymentId, UUID customer, UUID bookingId, long paise) {
+		post("PAYMENT", "payment:" + paymentId, bookingId, List.of(
+				new Line("GATEWAY_CLEARING", null, paise, 0),
+				new Line("CUSTOMER_FUNDS", customer, 0, paise)));
+	}
+
+	/** Money going back to the card or UPI account it came from. */
+	public void refundedToSource(UUID paymentId, UUID customer, UUID bookingId, long paise) {
+		post("REFUND", "refund:" + paymentId, bookingId, List.of(
+				new Line("CUSTOMER_FUNDS", customer, paise, 0),
+				new Line("GATEWAY_CLEARING", null, 0, paise)));
+	}
+
+	/** A finished visit splits what the customer paid between tax, the expert and the platform. */
+	public void visitCompleted(UUID bookingId, UUID customer, UUID expert, long totalPaise, long taxPaise,
+			long expertPaise) {
+		List<Line> lines = new ArrayList<>();
+		lines.add(new Line("CUSTOMER_FUNDS", customer, totalPaise, 0));
+		if (taxPaise > 0) {
+			lines.add(new Line("TAX_PAYABLE", null, 0, taxPaise));
+		}
+		if (expertPaise > 0) {
+			lines.add(new Line("WORKER_PAYABLE", expert, 0, expertPaise));
+		}
+		long platform = totalPaise - taxPaise - expertPaise;
+		if (platform != 0) {
+			// Level rates can pay an expert more than the visit earned: then the platform bears the gap.
+			lines.add(new Line("PLATFORM_REVENUE", null, Math.max(-platform, 0), Math.max(platform, 0)));
+		}
+		post("VISIT", "visit:" + bookingId, bookingId, lines);
+	}
+
+	public void payoutPaid(UUID payoutId, UUID expert, long paise) {
+		post("PAYOUT", "payout:" + payoutId, null, List.of(
+				new Line("WORKER_PAYABLE", expert, paise, 0),
+				new Line("PAYOUT_CLEARING", null, 0, paise)));
+	}
+
+	private void post(String type, String key, UUID bookingId, List<Line> lines) {
+		UUID journal = UUID.randomUUID();
+		int added = db.update("INSERT INTO ledger_journals (id, event_type, event_key, booking_id) VALUES (?, ?, ?, ?) "
+				+ "ON CONFLICT (event_key) DO NOTHING", journal, type, key, bookingId);
+		if (added == 0) {
+			return;
+		}
+		for (Line line : lines) {
+			db.update("INSERT INTO ledger_lines (journal_id, account, party_id, debit_paise, credit_paise) "
+					+ "VALUES (?, ?, ?, ?, ?)", journal, line.account(), line.party(), line.debit(), line.credit());
+		}
+	}
+
+	/** Account balances for reconciliation; debits and credits must always be equal overall. */
+	@Transactional(propagation = Propagation.REQUIRED, readOnly = true)
+	public List<Map<String, Object>> trialBalance() {
+		return db.json("SELECT account AS \"account\", sum(debit_paise)::bigint AS \"debitPaise\", "
+				+ "sum(credit_paise)::bigint AS \"creditPaise\" FROM ledger_lines GROUP BY account ORDER BY account");
+	}
+}

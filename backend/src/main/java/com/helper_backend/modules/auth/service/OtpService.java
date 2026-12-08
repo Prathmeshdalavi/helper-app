@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +20,13 @@ import com.helper_backend.modules.auth.repository.OtpChallengeRepository;
 /** Issues and checks one-time passcodes. Never logs or returns the code. */
 @Service
 public class OtpService {
+
+	/** Digits in a code. The apps have four boxes today, so only dev and test use 4. */
+	@Value("${security.otp.length:6}")
+	private int length = 4; // the initialiser only applies outside Spring
+
+	@Value("${security.otp.lockout:15m}")
+	private Duration lockout = Duration.ofMinutes(15);
 
 	private final OtpChallengeRepository challenges;
 	private final OtpHasher hasher;
@@ -46,6 +54,12 @@ public class OtpService {
 		Duration cooldown = props.otp().resendCooldown();
 
 		challenges.findFirstByPhoneE164OrderByCreatedAtDesc(phoneE164).ifPresent(last -> {
+			// Too many wrong codes: no new code until the lockout has passed.
+			if (last.getLockedAt() != null && now.isBefore(last.getLockedAt().plus(lockout))) {
+				long wait = Math.max(1, Duration.between(now, last.getLockedAt().plus(lockout)).toSeconds());
+				throw new ApiException(ErrorCode.RATE_LIMITED, "Too many incorrect attempts. Please try again later.",
+						Map.of("retryAfterSeconds", String.valueOf(wait)));
+			}
 			Duration since = Duration.between(last.getCreatedAt(), now);
 			if (since.compareTo(cooldown) < 0) {
 				long wait = Math.max(1, cooldown.minus(since).toSeconds() + 1);
@@ -55,7 +69,7 @@ public class OtpService {
 		});
 
 		challenges.invalidateActive(phoneE164, now);
-		String code = String.format("%04d", random.nextInt(10_000));
+		String code = String.format("%0" + length + "d", random.nextInt((int) Math.pow(10, length)));
 		challenges.save(new OtpChallenge(phoneE164, hasher.hash(phoneE164, code),
 				now.plus(props.otp().ttl()), props.otp().maxAttempts()));
 		sms.sendOtp(phoneE164, code);
@@ -83,7 +97,7 @@ public class OtpService {
 		if (!hasher.matches(phoneE164, code, challenge.getCodeHash())) {
 			challenge.registerFailedAttempt();
 			if (challenge.getAttempts() >= challenge.getMaxAttempts()) {
-				challenge.lock();
+				challenge.lock(now);
 				throw new ApiException(ErrorCode.OTP_LOCKED,
 						"Too many incorrect attempts. Please request a new OTP.");
 			}

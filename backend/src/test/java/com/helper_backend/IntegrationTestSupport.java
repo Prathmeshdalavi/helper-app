@@ -80,6 +80,8 @@ public abstract class IntegrationTestSupport {
 
 	/** A signed-in account. */
 	protected record Login(String phone, UUID id, String access, String refresh) {
+		public Login {
+		}
 	}
 
 	/** Status plus parsed body. */

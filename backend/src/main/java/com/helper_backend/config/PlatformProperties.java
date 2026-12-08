@@ -28,7 +28,7 @@ public record PlatformProperties(
 			@DefaultValue("30m") Duration paymentWindow,
 			@DefaultValue("30m") Duration dispatchLead,
 			@DefaultValue("60m") Duration unassignedTimeout,
-			@DefaultValue("30s") Duration offerTtl,
+			@DefaultValue("60s") Duration offerTtl,
 			@DefaultValue("10") int defaultEtaMinutes) {
 	}
 

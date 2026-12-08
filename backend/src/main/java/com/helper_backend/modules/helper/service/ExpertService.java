@@ -166,5 +166,8 @@ public class ExpertService {
 		require(userId, true);
 		db.update("UPDATE experts SET latitude = ?, longitude = ?, location_at = now() WHERE user_id = ?",
 				req.latitude(), req.longitude(), userId);
+		db.update("INSERT INTO location_history (expert_id, booking_id, latitude, longitude) VALUES (?, "
+				+ "(SELECT id FROM bookings WHERE expert_id = ? AND status IN ('ASSIGNED', 'ARRIVED', 'IN_PROGRESS')), "
+				+ "?, ?)", userId, userId, req.latitude(), req.longitude());
 	}
 }

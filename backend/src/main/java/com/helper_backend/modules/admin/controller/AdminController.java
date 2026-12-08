@@ -159,6 +159,12 @@ public class AdminController {
 		return ApiResponse.ok(admin.payouts(CurrentUser.id(jwt), status));
 	}
 
+	@PostMapping("/payouts/{id}/approve")
+	public ApiResponse<Void> approvePayout(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+		admin.approvePayout(CurrentUser.id(jwt), id);
+		return ApiResponse.ok(null);
+	}
+
 	@PutMapping("/payouts/{id}")
 	public ApiResponse<Void> payoutStatus(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
 			@Valid @RequestBody AdminRequests.PayoutStatus req) {
