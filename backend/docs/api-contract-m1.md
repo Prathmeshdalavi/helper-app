@@ -75,4 +75,4 @@ export TEST_DB_USER=...   TEST_DB_PASSWORD=...
 ./mvnw test -Dtest=AuthFlowIntegrationTest
 ```
 
-Without these variables the integration tests are skipped.
+Without these variables the database tests cannot run.

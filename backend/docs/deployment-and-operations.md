@@ -45,7 +45,7 @@ docker build -t hercare-backend:<version> backend
 docker run -d --env-file /secure/hercare.env -v hercare-uploads:/app/storage -p 127.0.0.1:8080:8080 hercare-backend:<version>
 ```
 
-The Docker image has not been built or run on the development machine (no Docker daemon there); CI builds it.
+The Docker image has not been built or run on the development machine (no Docker daemon there). CI builds it and runs it with the production profile against a new database (`scripts/ci/container-check.sh`).
 
 ## Health and monitoring
 

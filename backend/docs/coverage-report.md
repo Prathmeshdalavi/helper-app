@@ -22,10 +22,27 @@ written before the apps were connected: read its last column ("Waiting for front
 - Backup script and restore into a new database; restore refuses an existing one.
 - Run script against a database owned by a non-superuser.
 
+## Checked by GitHub Actions
+
+Results are in the job summary of each `backend` workflow run.
+
+| Job | Java | Database |
+|---|---|---|
+| 1 | 17 | PostgreSQL 16 |
+| 2 | 21 | PostgreSQL 17 |
+| 3 | 21 | PostgreSQL 17 with PostGIS 3.5 |
+
+Every job runs all tests (and fails if one is skipped or not found), publishes the counts and Maven reports,
+scans dependencies, builds the image, runs it in production mode and checks health, the database connection,
+all Flyway migrations and a restart.
+
+**PostGIS:** job 3 only proves the *infrastructure* works with it (extension and spatial queries in a throwaway
+database). The application itself does not use PostGIS; distances are computed in Java and SQL.
+
 ## Not verified
 
-- Docker image and `docker compose` (no Docker daemon on the machine) and the GitHub Actions run (nothing pushed).
-- PostgreSQL 16, the version in compose and CI (tests ran on 18).
+- Docker image and `docker compose` on the development machine (no Docker daemon there). CI covers the image, not compose.
+- PostgreSQL 16 and 17 locally (local tests ran on 18); CI covers 16 and 17.
 - Any real SMS, payment, payout, maps or push integration; penetration testing; write or large-data load.
 - The apps on a physical phone against the V13 backend.
 

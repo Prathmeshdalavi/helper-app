@@ -98,7 +98,7 @@ $env:TEST_DB_URL="jdbc:postgresql://localhost:5432/hercare_test"; $env:TEST_DB_U
 powershell -ExecutionPolicy Bypass -File scripts\run-backend.ps1 -Test
 ```
 
-Without `TEST_DB_URL` the integration tests are skipped (CI always sets it).
+Without `TEST_DB_URL` the database tests cannot run: some are skipped and the rest fail. CI always sets it and fails if any test is skipped or missing.
 
 Or let a script create a new database, run everything and drop that database again:
 
