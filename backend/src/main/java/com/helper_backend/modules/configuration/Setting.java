@@ -23,6 +23,9 @@ public final class Setting<T> {
 	private boolean sensitive;
 	private boolean enforced = true;
 	private String appImpact;
+	private String type = "text";
+	private String rule = "";
+	private String limitation;
 
 	Setting(String key, Function<String, T> parser, Function<ConfigContext, T> fallback) {
 		this.key = key;
@@ -50,6 +53,36 @@ public final class Setting<T> {
 	Setting<T> appImpact(String what) {
 		appImpact = what;
 		return this;
+	}
+
+	/** What the value looks like, for forms and error messages. */
+	Setting<T> rule(String newType, String description) {
+		type = newType;
+		rule = description;
+		return this;
+	}
+
+	/** Works, but not completely: say what is missing. */
+	Setting<T> partial(String missing) {
+		limitation = missing;
+		return this;
+	}
+
+	public String type() {
+		return type;
+	}
+
+	public String rule() {
+		return rule;
+	}
+
+	/** FULL: the backend acts on it. PARTIAL: something is still missing. FUTURE: nothing reads it yet. */
+	public String status() {
+		return !enforced ? "FUTURE" : appImpact != null || limitation != null ? "PARTIAL" : "FULL";
+	}
+
+	public String statusNote() {
+		return !enforced ? "Stored and versioned; no feature reads it yet" : limitation != null ? limitation : appImpact;
 	}
 
 	public String key() {

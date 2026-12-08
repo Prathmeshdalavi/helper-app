@@ -23,6 +23,15 @@
 - Push, invite and OTP messages are sent outside database transactions.
 - Shared-visit links: 192-bit random token, only its hash stored, sent in a POST body so it is not logged, expires, revocable, rate-limited; shows no address or phone number.
 
+## Admin APIs (V15)
+- **Fixed:** the admin session and role filter compared the raw request address, so an encoded address such as
+  `/api/v1/%61dmin/...` skipped both checks for any admin token, also a revoked one that had not expired.
+  Present up to commit 468104f. It now uses the decoded path; a test covers it.
+- Seven roles, rate limits, masked phone numbers and emails in lists, audited exports with formula protection.
+- The audit log rejects updates and deletes (the database owner can still bypass this).
+- Single-person actions remain: coupons, zones, complaint refunds. A super administrator could create a second
+  login and approve their own change once the 24 hour hold has passed.
+
 ## Dependency check
 | Where | Result |
 |---|---|

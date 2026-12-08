@@ -1,8 +1,7 @@
 package com.helper_backend.modules.admin.controller;
 
 import java.io.IOException;
-import java.util.Map;
-import java.util.Set;
+import java.time.Duration;
 import java.util.UUID;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -12,8 +11,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
+import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.modules.admin.service.AdminAuthService;
+import com.helper_backend.modules.auth.service.RateLimiter;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -21,62 +23,42 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * For /api/v1/admin: ends idle sessions and limits each admin role to its own area. Runs after
- * Spring Security. SUPER_ADMIN may do everything; anything not listed is for super admins only.
+ * For /api/v1/admin: ends idle sessions, limits each role to its own area (see AdminPermissions) and
+ * slows down a runaway client. Runs after Spring Security. The path is decoded first, as the routing
+ * does, so another spelling of an address meets the same checks.
  */
 @Component
 public class AdminPermissionFilter extends OncePerRequestFilter {
 
+	/** The signed-in administrator's role, for controllers that decide something finer than the path. */
+	public static final String ROLE = "adminRole";
+
 	private static final String PREFIX = "/api/v1/admin/";
 
-	private static final Map<String, Set<String>> AREAS = Map.ofEntries(
-			Map.entry("kyc", Set.of("VERIFICATION")),
-			Map.entry("experts", Set.of("OPERATIONS", "VERIFICATION", "FINANCE")),
-			Map.entry("users", Set.of("OPERATIONS", "SUPPORT")),
-			Map.entry("bookings", Set.of("OPERATIONS", "SUPPORT")),
-			Map.entry("leaves", Set.of("OPERATIONS")),
-			Map.entry("overtime-slots", Set.of("OPERATIONS")),
-			Map.entry("announcements", Set.of("OPERATIONS")),
-			Map.entry("hospitals", Set.of("OPERATIONS")),
-			Map.entry("zones", Set.of("OPERATIONS")),
-			Map.entry("payouts", Set.of("FINANCE")),
-			Map.entry("ledger", Set.of("FINANCE")),
-			Map.entry("coupons", Set.of("FINANCE", "OPERATIONS")),
-			Map.entry("incidents", Set.of("SUPPORT", "OPERATIONS")),
-			Map.entry("kyc-reverification", Set.of("VERIFICATION")),
-			Map.entry("support", Set.of("SUPPORT")),
-			Map.entry("complaints", Set.of("SUPPORT")),
-			Map.entry("safety-events", Set.of("SUPPORT", "OPERATIONS")));
-
 	private final ObjectProvider<AdminAuthService> auth;
+	private final ObjectProvider<RateLimiter> limiter;
 
 	@Value("${admin.phone-login:false}")
 	private boolean phoneLogin;
+	@Value("${admin.rate.requests-per-minute:600}")
+	private int requestsPerMinute;
+	@Value("${admin.rate.changes-per-minute:120}")
+	private int changesPerMinute;
+	@Value("${admin.rate.exports-per-minute:10}")
+	private int exportsPerMinute;
 
-	public AdminPermissionFilter(ObjectProvider<AdminAuthService> auth) {
+	public AdminPermissionFilter(ObjectProvider<AdminAuthService> auth, ObjectProvider<RateLimiter> limiter) {
 		this.auth = auth;
+		this.limiter = limiter;
 	}
 
-	static boolean allowed(String role, String path) {
-		if ("SUPER_ADMIN".equals(role)) {
-			return true;
-		}
-		String[] parts = path.substring(PREFIX.length()).split("/");
-		// Money actions that sit under another area belong to finance only.
-		if (parts.length == 3 && parts[0].equals("experts") && (parts[2].equals("payouts") || parts[2].equals("earnings"))) {
-			return "FINANCE".equals(role);
-		}
-		// Onboarding decisions belong to the verification team.
-		if (parts.length >= 3 && parts[0].equals("experts")
-				&& (parts[2].equals("onboarding") || parts[2].equals("references"))) {
-			return "VERIFICATION".equals(role);
-		}
-		return AREAS.getOrDefault(parts[0], Set.of()).contains(role);
+	private static String path(HttpServletRequest request) {
+		return UrlPathHelper.defaultInstance.getPathWithinApplication(request);
 	}
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
-		return !request.getRequestURI().startsWith(PREFIX);
+		return !path(request).startsWith(PREFIX);
 	}
 
 	@Override
@@ -90,19 +72,41 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
 					refuse(response, 401, "UNAUTHORIZED", "Sign in with your administrator email");
 					return;
 				}
+				request.setAttribute(ROLE, "SUPER_ADMIN"); // development sign-in only; refused in production
 			} else {
-				String role = auth.getObject().touch(UUID.fromString(session), UUID.fromString(token.getToken().getSubject()));
+				String subject = token.getToken().getSubject();
+				String role = auth.getObject().touch(UUID.fromString(session), UUID.fromString(subject));
 				if (role == null) {
 					refuse(response, 401, "UNAUTHORIZED", "Your session has ended. Please sign in again.");
 					return;
 				}
-				if (!allowed(role, request.getRequestURI())) {
+				String rest = path(request).substring(PREFIX.length());
+				if (!AdminPermissions.allowed(role, request.getMethod(), rest)) {
 					refuse(response, 403, "FORBIDDEN", "Your role does not include this");
 					return;
 				}
+				try {
+					limit(subject, request, rest);
+				} catch (ApiException e) {
+					refuse(response, 429, "RATE_LIMITED", "Too many requests. Please try again later.");
+					return;
+				}
+				request.setAttribute(ROLE, role);
 			}
 		}
 		chain.doFilter(request, response);
+	}
+
+	private void limit(String admin, HttpServletRequest request, String rest) {
+		Duration minute = Duration.ofMinutes(1);
+		RateLimiter limits = limiter.getObject();
+		limits.hit("admin-api", admin, requestsPerMinute, minute);
+		if (request.getParameter("format") != null && !"json".equals(request.getParameter("format"))
+				|| rest.endsWith("/export")) {
+			limits.hit("admin-export", admin, exportsPerMinute, minute);
+		} else if (!"GET".equals(request.getMethod())) {
+			limits.hit("admin-change", admin, changesPerMinute, minute);
+		}
 	}
 
 	private static void refuse(HttpServletResponse response, int status, String code, String message)

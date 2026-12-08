@@ -179,6 +179,10 @@ public class ConfigurationService {
 		if (v.bool("sensitive") && admin.equals(v.uuid("created_by"))) {
 			throw new ApiException(ErrorCode.FORBIDDEN, "A second administrator must approve this change");
 		}
+		if (v.bool("sensitive") && db.count("SELECT count(*) FROM admin_accounts WHERE user_id = ? "
+				+ "AND approvals_blocked_until > ?", admin, clock.instant()) > 0) {
+			throw new ApiException(ErrorCode.FORBIDDEN, "A new or reset login cannot approve yet");
+		}
 		String value = v.str("value");
 		if (value != null && setting.appImpact() != null && !appsAreReady
 				&& !Objects.equals(parse(setting, value), setting.fallback(ConfigContext.GLOBAL))) {
@@ -189,9 +193,7 @@ public class ConfigurationService {
 		Instant from = v.time("effective_from") == null || v.time("effective_from").isBefore(now) ? now
 				: v.time("effective_from");
 		requireConsistent(v, from);
-		String previous = db.find("SELECT value FROM config_versions WHERE status = 'APPROVED' AND effective_from <= ? "
-				+ "AND " + SAME_SCOPE + " ORDER BY effective_from DESC, version_no DESC LIMIT 1",
-				prepend(from, scopeOf(v))).map(r -> r.str("value")).orElse(null);
+		String previous = valueAt(from, scopeOf(v));
 		db.update("UPDATE config_versions SET status = 'APPROVED', previous_value = ?, effective_from = ?, "
 				+ "decided_by = ?, decided_at = ?, decision_note = ?, frontend_ready_confirmed = ? WHERE id = ?",
 				previous, from, admin, now, note, appsAreReady, id);
@@ -219,15 +221,97 @@ public class ConfigurationService {
 	public UUID rollback(UUID admin, UUID approvedVersion, String reason) {
 		Db.Row v = db.require("Configuration version",
 				"SELECT * FROM config_versions WHERE id = ? AND status = 'APPROVED'", approvedVersion);
+		// Undoing a change that has not started yet takes effect at the same moment, so it never starts.
+		Instant when = v.time("effective_from").isAfter(clock.instant()) ? v.time("effective_from") : null;
+		UUID id = draft(admin, v.str("setting_key"), targetOf(v), v.str("previous_value"), when, reason);
+		db.update("UPDATE config_versions SET rollback_of = ? WHERE id = ?", approvedVersion, id);
+		return id;
+	}
+
+	private static Target targetOf(Db.Row v) {
 		UUID zone = "ZONE".equals(v.str("location_type")) ? UUID.fromString(v.str("location_ref")) : null;
 		UUID worker = "WORKER".equals(v.str("worker_type")) ? UUID.fromString(v.str("worker_ref")) : null;
-		Target target = new Target("CITY".equals(v.str("location_type")) ? v.str("location_ref") : null, zone,
+		return new Target("CITY".equals(v.str("location_type")) ? v.str("location_ref") : null, zone,
 				"CATEGORY".equals(v.str("service_type")) ? v.str("service_ref") : null,
 				"SERVICE".equals(v.str("service_type")) ? v.str("service_ref") : null,
 				"LEVEL".equals(v.str("worker_type")) ? v.str("worker_ref") : null, worker);
-		UUID id = draft(admin, v.str("setting_key"), target, v.str("previous_value"), null, reason);
-		db.update("UPDATE config_versions SET rollback_of = ? WHERE id = ?", approvedVersion, id);
-		return id;
+	}
+
+	/** One version with its scope, and the value in force for that scope right now. */
+	@Transactional(readOnly = true)
+	public Map<String, Object> version(UUID id) {
+		Db.Row v = db.require("Configuration version", "SELECT * FROM config_version_states WHERE id = ?", id);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("id", id);
+		out.put("version", v.lng("version_no"));
+		out.put("key", v.str("setting_key"));
+		out.put("scope", targetOf(v));
+		out.put("state", v.str("state"));
+		out.put("newValue", v.str("value"));
+		out.put("oldValue", v.str("previous_value"));
+		out.put("currentValue", valueAt(clock.instant(), scopeOf(v)));
+		out.put("sensitive", v.bool("sensitive"));
+		out.put("reason", v.str("reason"));
+		out.put("note", v.str("decision_note"));
+		out.put("changedBy", v.uuid("created_by"));
+		out.put("approvedBy", v.uuid("decided_by"));
+		out.put("effectiveFrom", v.time("effective_from"));
+		out.put("createdAt", v.time("created_at"));
+		out.put("submittedAt", v.time("submitted_at"));
+		out.put("decidedAt", v.time("decided_at"));
+		out.put("rollbackOf", v.uuid("rollback_of"));
+		return out;
+	}
+
+	/**
+	 * What proposing a value would mean, without saving anything.
+	 *
+	 * @return the value now in force at that scope, and a conflict message or null
+	 */
+	@Transactional(readOnly = true)
+	public Map<String, Object> check(String key, Target target, String value, Instant effectiveFrom) {
+		Setting<?> setting = setting(key);
+		requireScope(setting, target);
+		if (value != null) {
+			parse(setting, value);
+		}
+		String[] s = target.columns();
+		Map<String, Object> candidate = new HashMap<>();
+		candidate.put("setting_key", key);
+		candidate.put("version_no", Long.MAX_VALUE);
+		String[] columns = SCOPE.split(", ");
+		for (int i = 0; i < columns.length; i++) {
+			candidate.put(columns[i], s[i]);
+		}
+		candidate.put("value", value);
+		Instant now = clock.instant();
+		Instant from = effectiveFrom == null || effectiveFrom.isBefore(now) ? now : effectiveFrom;
+		String problem = null;
+		try {
+			requireConsistent(new Db.Row(candidate), from);
+		} catch (ApiException e) {
+			problem = e.getMessage();
+		}
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("key", key);
+		out.put("scope", target);
+		out.put("currentValue", valueAt(now, args(key, s)));
+		out.put("proposedValue", value);
+		out.put("effectiveFrom", from);
+		out.put("valid", problem == null);
+		out.put("problem", problem);
+		return out;
+	}
+
+	/** Why these values do not agree with each other for this place and service, or null. */
+	public String conflict(ConfigSnapshot values, ConfigContext context) {
+		return problem(values, context);
+	}
+
+	private String valueAt(Instant moment, Object[] scope) {
+		return db.find("SELECT value FROM config_versions WHERE status = 'APPROVED' AND effective_from <= ? AND "
+				+ SAME_SCOPE + " ORDER BY effective_from DESC, version_no DESC LIMIT 1", prepend(moment, scope))
+				.map(r -> r.str("value")).orElse(null);
 	}
 
 	// ---------------------------------------------------------------- validation

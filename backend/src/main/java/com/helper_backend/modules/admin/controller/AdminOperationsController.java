@@ -1,5 +1,6 @@
 package com.helper_backend.modules.admin.controller;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -10,11 +11,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.helper_backend.common.api.ApiResponse;
+import com.helper_backend.common.exception.ApiException;
+import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.security.CurrentUser;
 import com.helper_backend.modules.admin.service.AdminService;
 import com.helper_backend.modules.admin.service.DispatchService;
@@ -37,10 +42,13 @@ import jakarta.validation.constraints.Size;
 public class AdminOperationsController {
 
 	public record Zone(@NotBlank @Size(max = 60) String name,
-			@NotBlank @Pattern(regexp = "Mumbai|Navi Mumbai|Thane") String city,
+			@NotBlank @Pattern(regexp = "[A-Za-z][A-Za-z .'-]{1,39}") String city,
 			@DecimalMin("-90") @DecimalMax("90") double latitude,
 			@DecimalMin("-180") @DecimalMax("180") double longitude,
 			@DecimalMin("0.1") @DecimalMax("50") double radiusKm, boolean active) {
+	}
+
+	public record Boundary(@Size(max = 100_000) String boundary) {
 	}
 
 	public record ExpertZones(@NotNull List<UUID> zoneIds) {
@@ -77,6 +85,43 @@ public class AdminOperationsController {
 	public ApiResponse<Void> saveZone(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Zone z) {
 		zones.save(caller(jwt), z.name(), z.city(), z.latitude(), z.longitude(), z.radiusKm(), z.active());
 		return ApiResponse.ok(null);
+	}
+
+	@GetMapping("/zones/{id}")
+	public ApiResponse<Map<String, Object>> zone(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+		caller(jwt);
+		return ApiResponse.ok(zones.detail(id));
+	}
+
+	/** A GeoJSON Polygon, or null to return to the circle. A new outline is always provisional. */
+	@PutMapping("/zones/{id}/boundary")
+	public ApiResponse<Map<String, Object>> boundary(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@Valid @RequestBody Boundary req) {
+		zones.boundary(caller(jwt), id, req.boundary(), false);
+		return ApiResponse.ok(zones.detail(id));
+	}
+
+	@PostMapping("/zones/{id}/boundary/approve")
+	public ApiResponse<Map<String, Object>> approveBoundary(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@RequestAttribute(AdminPermissionFilter.ROLE) String role) {
+		UUID caller = caller(jwt);
+		if (!"SUPER_ADMIN".equals(role)) {
+			throw new ApiException(ErrorCode.FORBIDDEN, "A super admin approves boundaries");
+		}
+		zones.approveBoundary(caller, id);
+		return ApiResponse.ok(zones.detail(id));
+	}
+
+	/** Which zone an address would fall in, and how that was worked out. */
+	@GetMapping("/zones/lookup")
+	public ApiResponse<Map<String, Object>> lookup(@AuthenticationPrincipal Jwt jwt, @RequestParam double latitude,
+			@RequestParam double longitude) {
+		caller(jwt);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("zone", zones.zoneAt(latitude, longitude).orElse(null));
+		out.put("serviceable", zones.serviceable(latitude, longitude));
+		out.put("engine", zones.usesPostgis() ? "POSTGIS" : "APPLICATION");
+		return ApiResponse.ok(out);
 	}
 
 	@PutMapping("/experts/{id}/zones")

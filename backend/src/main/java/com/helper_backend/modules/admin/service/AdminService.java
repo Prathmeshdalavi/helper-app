@@ -287,10 +287,13 @@ public class AdminService {
 				+ "WHERE p.status = ? ORDER BY p.created_at LIMIT " + PAGE, status);
 	}
 
-	/** Records what the bank said. A failed payout puts the money back on the expert's balance. */
 	/** The checker step: a second person (never the one who created it) releases the payout. */
 	public void approvePayout(UUID admin, UUID payout) {
 		guard(admin);
+		if (db.count("SELECT count(*) FROM admin_accounts WHERE user_id = ? AND approvals_blocked_until > now()",
+				admin) > 0) {
+			throw new ApiException(ErrorCode.FORBIDDEN, "A new or reset login cannot approve yet");
+		}
 		if (db.update("UPDATE payouts SET approved_by = ?, approved_at = now(), updated_at = now() "
 				+ "WHERE id = ? AND status = 'processing' AND approved_by IS NULL AND created_by IS DISTINCT FROM ?",
 				admin, payout, admin) == 0) {
@@ -300,6 +303,7 @@ public class AdminService {
 		audit.record(admin, "PAYOUT_APPROVED", "payout", payout, null);
 	}
 
+	/** Records what the bank said. A failed payout puts the money back on the expert's balance. */
 	public void payoutStatus(UUID admin, UUID payout, String status) {
 		guard(admin);
 		Db.Row row = db.require("Payout", "SELECT p.expert_id, p.amount_paise, p.approved_by, a.hold_until "

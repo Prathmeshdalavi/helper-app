@@ -1,10 +1,10 @@
 # Module status
 
-Local results (8 December 2026, PostgreSQL 18, Windows): **155 backend tests, 0 failures**, on JDK 17
-and on JDK 21. Migrations V1 to V14 apply to an empty
+Local results (8 December 2026, PostgreSQL 18, Windows): **166 backend tests, 0 failures**, on JDK 17
+and on JDK 21. Migrations V1 to V15 apply to an empty
 database. On copies: a V12 database with readable personal data upgraded to V13 with every value encrypted
-and no rows lost, and a V2 database with accounts upgraded to V13. A copy of a V13 database upgraded to V14 with row counts and money totals unchanged. 172 API operations; none removed.
-Customer app tests (61) and Worker app tests (38) pass against this backend; the worker's two live files
+and no rows lost, and a V2 database with accounts upgraded to V13. A copy of a V13 database upgraded to V14 with row counts and money totals unchanged. A copy of a V14 database upgraded to V15 with no row lost and money totals unchanged. 203 API operations; none removed.
+Before Step 5, the Customer app tests (61) and Worker app tests (38) passed against this backend (not rerun since); the worker's two live files
 need a fresh database and a gap of more than 60 s (admin OTP limits). Frontend code is unchanged; the only
 file changed under `shared/` is the environment variable document. Service catalogue data is identical.
 
@@ -33,8 +33,9 @@ API: `backend/docs/openapi.json` and the Postman collection. Rules: [business ru
 | Chat, contacts, blocking, complaints, consent | Implemented and locally tested; awaiting frontend |
 | Trusted sharing, check-ins, overdue alerts | Implemented and locally tested; awaiting frontend |
 | Masked calling | Simulation; awaiting provider and frontend |
-| Service areas | Implemented with provisional circles or drawn boundaries; apps send no coordinates; PostGIS path not yet run |
-| Business configuration, versioning and approval | Implemented and locally tested; no HTTP API yet (Step 5); some settings stored only |
+| Service areas | Implemented with provisional circles or drawn boundaries; apps send no coordinates; PostGIS path run in CI (V14), not locally |
+| Business configuration, versioning and approval | Implemented and locally tested, with admin APIs; of 149 settings 69 are fully functional, 59 partially, 21 stored only |
+| Admin management APIs: dashboard, lists, exports, reports, accounts, pricing preview | Implemented and locally tested; awaiting dashboard; not yet run in CI |
 | Pricing engine and booking terms snapshot | Implemented and locally tested; tax rates not approved |
 | GST tax invoices, travel charges, multi-service pricing, fee beneficiaries | Blocked by unresolved requirements |
 
@@ -43,9 +44,9 @@ API: `backend/docs/openapi.json` and the Postman collection. Rules: [business ru
 | Asked | Used | Why |
 |---|---|---|
 | JDK 21 | built for 17; tests also pass on 21 | 21 used from Android Studio's bundled JDK, not installed |
-| PostgreSQL 17 | 18 locally, 16 in compose by default | 17 is not installed; CI and compose are prepared, not run |
-| PostGIS and GiST indexes | used when installed, otherwise Java | extension not installed locally; that path not yet run |
-| Testcontainers, Docker | real local PostgreSQL | Docker was not running; compose file parses, image never built |
+| PostgreSQL 17 | 18 locally, 16 in compose by default | 17 is not installed; CI runs 16 and 17, compose is not run |
+| PostGIS and GiST indexes | used when installed, otherwise Java | extension not installed locally; that path runs in CI |
+| Testcontainers, Docker | real local PostgreSQL | Docker was not running; CI builds and runs the image, compose is not run |
 
 How to add them: [toolchain setup](toolchain-setup.md).
 

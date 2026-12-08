@@ -47,6 +47,20 @@ public final class ConfigSnapshot {
 		return new ConfigSnapshot(Map.of());
 	}
 
+	/** This configuration with proposed values on top, for previews. Nothing is saved. */
+	public ConfigSnapshot with(Map<String, String> proposed) {
+		Map<String, List<Entry>> merged = new java.util.HashMap<>(entries);
+		proposed.forEach((key, value) -> merged.put(key,
+				List.of(new Entry(0, null, null, null, null, null, null, value))));
+		return new ConfigSnapshot(merged);
+	}
+
+	/** The version a value comes from, or null when it is the shipped value. */
+	public Long versionFor(Setting<?> setting, ConfigContext context) {
+		Entry best = best(setting, context);
+		return best == null ? null : best.version();
+	}
+
 	public <T> T get(Setting<T> setting, ConfigContext context) {
 		Entry best = best(setting, context);
 		if (best == null) {
@@ -68,7 +82,7 @@ public final class ConfigSnapshot {
 
 	/** Version numbers behind the values read so far. */
 	public List<Long> usedVersions() {
-		return new ArrayList<>(used);
+		return new ArrayList<>(used.stream().filter(v -> v > 0).toList());
 	}
 
 	private Entry best(Setting<?> setting, ConfigContext context) {

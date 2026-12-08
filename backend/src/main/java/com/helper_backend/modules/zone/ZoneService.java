@@ -105,7 +105,8 @@ public class ZoneService {
 	@Transactional(readOnly = true)
 	public List<Map<String, Object>> list() {
 		return db.json("SELECT id AS \"id\", name AS \"name\", city AS \"city\", latitude AS \"latitude\", "
-				+ "longitude AS \"longitude\", radius_km AS \"radiusKm\", active AS \"active\" FROM service_zones "
+				+ "longitude AS \"longitude\", radius_km AS \"radiusKm\", active AS \"active\", "
+				+ "boundary_status AS \"boundaryStatus\", boundary_geojson IS NOT NULL AS \"drawn\" FROM service_zones "
 				+ "ORDER BY city, name");
 	}
 
@@ -122,6 +123,10 @@ public class ZoneService {
 	public void boundary(UUID admin, UUID zone, String geojson, boolean approved) {
 		if (geojson != null) {
 			requirePolygon(geojson);
+			// A self-crossing outline would make the spatial queries unreliable for every address.
+			if (usesPostgis() && db.count("SELECT count(*) WHERE ST_IsValid(ST_GeomFromGeoJSON(?))", geojson) == 0) {
+				throw badBoundary("The outline must not cross itself");
+			}
 		}
 		if (db.update("UPDATE service_zones SET boundary_geojson = ?, boundary_status = ? WHERE id = ?", geojson,
 				approved ? "APPROVED" : "PROVISIONAL", zone) == 0) {
@@ -158,9 +163,29 @@ public class ZoneService {
 			valid = false;
 		}
 		if (!valid) {
-			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
-					Map.of("boundary", "A closed GeoJSON Polygon with [longitude, latitude] points"));
+			throw badBoundary("A closed GeoJSON Polygon with [longitude, latitude] points");
 		}
+	}
+
+	private static ApiException badBoundary(String message) {
+		return new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed", Map.of("boundary", message));
+	}
+
+	@Transactional(readOnly = true)
+	public Map<String, Object> detail(UUID zone) {
+		return db.require("Zone", "SELECT id AS \"id\", name AS \"name\", city AS \"city\", latitude AS \"latitude\", "
+				+ "longitude AS \"longitude\", radius_km AS \"radiusKm\", active AS \"active\", "
+				+ "boundary_status AS \"boundaryStatus\", boundary_geojson AS \"boundary\" FROM service_zones "
+				+ "WHERE id = ?", zone).toJson();
+	}
+
+	/** Marks the outline now stored as the approved one. */
+	public void approveBoundary(UUID admin, UUID zone) {
+		if (db.update("UPDATE service_zones SET boundary_status = 'APPROVED' WHERE id = ? "
+				+ "AND boundary_geojson IS NOT NULL", zone) == 0) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "Draw a boundary for this zone first");
+		}
+		audit.record(admin, "ZONE_BOUNDARY_APPROVED", "zone", zone, null);
 	}
 
 	/** Even-odd ray casting over every ring, so holes are excluded. */

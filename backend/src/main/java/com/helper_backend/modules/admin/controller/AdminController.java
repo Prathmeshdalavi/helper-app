@@ -3,6 +3,7 @@ package com.helper_backend.modules.admin.controller;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -14,11 +15,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.helper_backend.common.api.ApiResponse;
+import com.helper_backend.common.idempotency.Idempotency;
 import com.helper_backend.common.security.CurrentUser;
 import com.helper_backend.common.storage.FileStore;
 import com.helper_backend.modules.admin.dto.AdminRequests;
@@ -31,9 +34,19 @@ import jakarta.validation.Valid;
 public class AdminController {
 
 	private final AdminService admin;
+	private final Idempotency idempotency;
 
-	public AdminController(AdminService admin) {
+	public AdminController(AdminService admin, Idempotency idempotency) {
 		this.admin = admin;
+		this.idempotency = idempotency;
+	}
+
+	/** Without a key the request behaves as before; with one, a retry returns the first answer. */
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> once(UUID caller, String scope, String key, Object request,
+			Supplier<Map<String, ?>> work) {
+		return (Map<String, Object>) (key == null ? work.get()
+				: idempotency.run(caller, scope, key, request, work));
 	}
 
 	@GetMapping("/experts")
@@ -142,15 +155,25 @@ public class AdminController {
 
 	@PostMapping("/experts/{id}/earnings")
 	public ApiResponse<Void> earning(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
-			@Valid @RequestBody AdminRequests.Earning req) {
-		admin.addEarning(CurrentUser.id(jwt), id, req);
+			@Valid @RequestBody AdminRequests.Earning req,
+			@RequestHeader(name = "Idempotency-Key", required = false) String key) {
+		UUID caller = CurrentUser.id(jwt);
+		admin.guard(caller);
+		once(caller, "admin-earning", key, List.of(id, req), () -> {
+			admin.addEarning(caller, id, req);
+			return Map.of();
+		});
 		return ApiResponse.ok(null);
 	}
 
 	@PostMapping("/experts/{id}/payouts")
 	public ApiResponse<Map<String, Object>> payout(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
-			@Valid @RequestBody AdminRequests.Payout req) {
-		return ApiResponse.ok(admin.createPayout(CurrentUser.id(jwt), id, req.amount()));
+			@Valid @RequestBody AdminRequests.Payout req,
+			@RequestHeader(name = "Idempotency-Key", required = false) String key) {
+		UUID caller = CurrentUser.id(jwt);
+		admin.guard(caller);
+		return ApiResponse.ok(once(caller, "admin-payout", key, List.of(id, req),
+				() -> admin.createPayout(caller, id, req.amount())));
 	}
 
 	@GetMapping("/payouts")

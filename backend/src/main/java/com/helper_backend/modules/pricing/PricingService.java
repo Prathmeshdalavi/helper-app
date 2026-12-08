@@ -74,7 +74,11 @@ public class PricingService {
 			long price = PricingEngine.hourly(config.get(settings.hourlyPaise, where), minutes);
 			return new long[] { price, price };
 		}
-		return new long[] { option.num("price_paise"), option.num("original_price_paise") };
+		var overrides = config.get("INSTANT".equals(kind) ? settings.instantOptionPrices
+				: "EXTEND".equals(kind) ? settings.extendOptionPrices : settings.scheduleOptionPrices, where);
+		Integer price = overrides.get(minutes);
+		return price == null ? new long[] { option.num("price_paise"), option.num("original_price_paise") }
+				: new long[] { price, Math.max(price, option.num("original_price_paise")) };
 	}
 
 	/**

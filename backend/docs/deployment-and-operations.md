@@ -29,6 +29,10 @@ Required, no defaults: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `OT
 - `STORAGE_DIR` must be a persistent volume. For more than one instance it must be shared, or `FileStore`
   replaced: write another `BlobStore` (it only ever receives encrypted bytes).
 
+Admin limits (defaults): `admin.rate.requests-per-minute=600`, `admin.rate.changes-per-minute=120`,
+`admin.rate.exports-per-minute=10`, and `admin.approval-hold=24h` (a login created or reset through the API
+cannot approve money or sensitive changes during that time).
+
 ## Rotating the encryption key
 
 1. Back up the database, `STORAGE_DIR` and the current key.
@@ -86,6 +90,9 @@ sign-in, catalog and a booking.
 
 PostGIS is optional. If it is installed later, restart the backend so that the spatial indexes are created.
 V14 adds one table, one view, columns and triggers, and extends the booking total check with travel; see [business configuration](business-configuration.md).
+V15 adds the Marketing and Auditor roles, one column on admin accounts, indexes, accepts any city name for
+zones, and stops changes to the audit log. It removes no rows. Building its indexes blocks writes to those
+tables briefly, so run it in a quiet period on a large database.
 
 Rollback: redeploy the previous image tag. Migrations are forward only. V1 to V13 remove no rows, but **a build
 from before V13 cannot read the encrypted contact, reference, nominee and birth date values, or anything

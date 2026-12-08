@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
@@ -76,6 +77,9 @@ public class SettingCatalog {
 	// ---- pricing and offers
 	public final Setting<PriceModel> priceModel;
 	public final Setting<Integer> hourlyPaise;
+	public final Setting<Map<Integer, Integer>> instantOptionPrices;
+	public final Setting<Map<Integer, Integer>> scheduleOptionPrices;
+	public final Setting<Map<Integer, Integer>> extendOptionPrices;
 	public final Setting<Integer> platformFeePaise;
 	public final Setting<TaxMode> taxMode;
 	public final Setting<Integer> serviceTaxBp;
@@ -182,6 +186,9 @@ public class SettingCatalog {
 		priceModel = choice("pricing.model", PriceModel.class, PriceModel.OPTION_TABLE).scoped(PRICE).sensitive()
 				.appImpact("The apps list the prices of the option table");
 		hourlyPaise = number("pricing.hourly-paise", 0, 0, MAX_PAISE).scoped(PRICE).sensitive();
+		instantOptionPrices = optionPrices("pricing.instant-option-prices");
+		scheduleOptionPrices = optionPrices("pricing.schedule-option-prices");
+		extendOptionPrices = optionPrices("pricing.extend-option-prices");
 		platformFeePaise = number("pricing.platform-fee-paise", b.platformFeePaise(), 0, MAX_PAISE).scoped(PRICE)
 				.sensitive();
 		taxMode = choice("pricing.tax-mode", TaxMode.class, TaxMode.EXCLUSIVE).sensitive()
@@ -192,21 +199,26 @@ public class SettingCatalog {
 		peakSurchargePaise = number("pricing.peak-surcharge-paise", b.peakSurchargePaise(), 0, MAX_PAISE)
 				.scoped(PRICE).sensitive();
 		peakWindows = define("pricing.peak-windows", SettingCatalog::windows,
-				List.of(new Window(420, 540), new Window(1080, 1200))).scoped(PLACE).sensitive();
+				List.of(new Window(420, 540), new Window(1080, 1200)))
+				.rule("list", "from-to minutes of the day, comma separated, not overlapping, for example 420-540")
+				.scoped(PLACE).sensitive();
 		weekendSurchargePaise = number("pricing.weekend-surcharge-paise", 0, 0, MAX_PAISE).scoped(PRICE).sensitive();
 		festivalDates = define("pricing.festival-dates", raw -> list(raw).stream().map(LocalDate::parse).toList(),
-				List.<LocalDate>of()).scoped(PLACE).sensitive();
+				List.<LocalDate>of()).rule("list", "dates as yyyy-mm-dd, comma separated").scoped(PLACE).sensitive();
 		festivalSurchargePaise = number("pricing.festival-surcharge-paise", 0, 0, MAX_PAISE).scoped(PRICE).sensitive();
 		surgeBp = number("pricing.surge-bp", 0, 0, 10_000).scoped(PRICE).sensitive();
-		travelSlabs = define("pricing.travel-slabs", SettingCatalog::slabs, List.<Slab>of()).scoped(PLACE).sensitive()
+		travelSlabs = define("pricing.travel-slabs", SettingCatalog::slabs, List.<Slab>of())
+				.rule("list", "km:paise pairs, distances increasing, for example 2:0,5:2000").scoped(PLACE).sensitive()
 				.appImpact("The customer app bill has no travel line");
 		travelReference = choice("pricing.travel-reference", TravelReference.class, TravelReference.NONE)
-				.scoped(PLACE).sensitive();
+				.scoped(PLACE).sensitive().partial("Only the zone centre can be the reference point");
 		travelWorkerShareBp = number("pricing.travel-worker-share-bp", -1, -1, 10_000).scoped(PLACE).sensitive();
-		gatewayExpenseBp = number("pricing.gateway-expense-bp", 0, 0, 1000).sensitive();
+		gatewayExpenseBp = number("pricing.gateway-expense-bp", 0, 0, 1000).sensitive()
+				.partial("An estimate for previews and reports; no gateway is connected");
 		couponFloorPaise = number("offers.coupon-floor-paise", 100, 100, MAX_PAISE).sensitive();
 		discountFunding = choice("offers.discount-funding", DiscountFunding.class, DiscountFunding.SHARED).sensitive();
 		firstBookingCoupon = define("offers.first-booking-coupon", raw -> matching(raw, "|[A-Z0-9]{3,20}"), "")
+				.rule("text", "empty, or an existing coupon code of 3 to 20 capitals and digits")
 				.sensitive().appImpact("The bill would show a discount the customer did not type");
 
 		payModel = choice("pay.model", PayModel.class,
@@ -256,7 +268,8 @@ public class SettingCatalog {
 		defaultEtaMinutes = number("allocation.default-eta-minutes", b.defaultEtaMinutes(), 1, 240);
 		locationFreshSeconds = number("allocation.location-fresh-seconds", 60, 10, 3600);
 		maxDailyMinutes = number("allocation.max-daily-minutes", 0, 0, 1440);
-		weights = define("allocation.weights", SettingCatalog::weightsOf, new Weights(40, 25, 15, 10, 10));
+		weights = define("allocation.weights", SettingCatalog::weightsOf, new Weights(40, 25, 15, 10, 10))
+				.rule("list", "five percentages totalling 100: eta,distance,rating,experience,fairness");
 		number("allocation.travel-buffer-minutes", 0, 0, 240).storedOnly();
 		number("allocation.arrival-target-minutes", 30, 5, 240).storedOnly();
 
@@ -305,7 +318,8 @@ public class SettingCatalog {
 		tdsWithoutPanBp = number("payout.tds-without-pan-bp", 2000, 0, 3000).sensitive();
 		payoutHoldHours = number("payout.destination-hold-hours", (int) rules.payoutDestinationHold().toHours(),
 				(int) Math.min(24, rules.payoutDestinationHold().toHours()), 720).sensitive();
-		define("payout.frequency", raw -> matching(raw, "DAILY|WEEKLY|FORTNIGHTLY|MONTHLY"), "WEEKLY").storedOnly()
+		define("payout.frequency", raw -> matching(raw, "DAILY|WEEKLY|FORTNIGHTLY|MONTHLY"), "WEEKLY")
+				.rule("choice", "DAILY, WEEKLY, FORTNIGHTLY, MONTHLY").storedOnly()
 				.sensitive();
 		number("payout.minimum-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
 		number("payout.refund-approval-limit-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
@@ -319,9 +333,10 @@ public class SettingCatalog {
 		// A deployment that already enforces the extra checks cannot be loosened from configuration.
 		strictOnboarding = define("worker.strict-onboarding",
 				raw -> Boolean.parseBoolean(matching(raw, visit.strictOnboarding() ? "true" : "true|false")),
-				visit.strictOnboarding()).sensitive()
+				visit.strictOnboarding()).rule("boolean", "true or false; cannot loosen the deployment").sensitive()
 				.appImpact("The worker app has no screens for the extra checks");
-		highRiskServices = define("worker.high-risk-services", SettingCatalog::highRisk, ALWAYS_HIGH_RISK).sensitive();
+		highRiskServices = define("worker.high-risk-services", SettingCatalog::highRisk, ALWAYS_HIGH_RISK)
+				.rule("list", "service titles; must keep Baby care and Elder care").sensitive();
 		number("worker.referral-reward-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
 		number("worker.incentive-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
 		number("offers.customer-referral-reward-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
@@ -329,7 +344,7 @@ public class SettingCatalog {
 		completionCodeRequired = flag("visit.completion-code-required", false).sensitive()
 				.appImpact("The worker app never sends a completion code");
 		overdueAfterMinutes = number("safety.overdue-after-minutes", (int) visit.overdueAfter().toMinutes(), 5, 120)
-				.sensitive();
+				.sensitive().partial("Alerts are recorded; message delivery is simulated");
 		number("safety.check-in-interval-minutes", 60, 15, 240).storedOnly().sensitive();
 		text("safety.emergency-contact", 80).storedOnly().sensitive();
 		number("safety.rating-review-threshold-tenths", 35, 10, 50).storedOnly();
@@ -337,7 +352,8 @@ public class SettingCatalog {
 
 		reminderBeforeMinutes = number("notifications.reminder-before-minutes",
 				(int) visit.reminderBefore().toMinutes(), 5, 1440);
-		NotificationTemplates.defaults().forEach((key, value) -> define(key, raw -> bounded(raw, 300), value));
+		NotificationTemplates.defaults().forEach((key, value) -> define(key, raw -> bounded(raw, 300), value)
+				.rule("text", "1 to 300 characters").partial("Message delivery is simulated until a provider is connected"));
 		number("notifications.document-expiry-reminder-days", 30, 1, 90).storedOnly();
 
 		requireCoordinates = flag("zones.require-coordinates", false).sensitive()
@@ -361,6 +377,47 @@ public class SettingCatalog {
 			throw new IllegalArgumentException("Unknown setting: " + key);
 		}
 		return found;
+	}
+
+	/** The stored text form of a value, as the parsers read it. */
+	public static String asText(Object value) {
+		if (value instanceof Window w) {
+			return w.fromMinute() + "-" + w.toMinute();
+		}
+		if (value instanceof Slab s) {
+			return s.upToKm() + ":" + s.paise();
+		}
+		if (value instanceof Weights w) {
+			return w.eta() + "," + w.distance() + "," + w.rating() + "," + w.experience() + "," + w.fairness();
+		}
+		if (value instanceof Collection<?> list) {
+			return list.stream().map(SettingCatalog::asText).collect(Collectors.joining(","));
+		}
+		if (value instanceof Map<?, ?> map) {
+			return map.entrySet().stream().map(e -> e.getKey() + ":" + e.getValue()).collect(Collectors.joining(","));
+		}
+		return String.valueOf(value);
+	}
+
+	/** Replaces prices of the option table for the listed durations; empty keeps the table. */
+	private Setting<Map<Integer, Integer>> optionPrices(String key) {
+		return define(key, SettingCatalog::prices, Map.<Integer, Integer>of())
+				.rule("list", "minutes:paise pairs, for example 60:12900,120:23900")
+				.scoped(PRICE).sensitive().appImpact("Check that the customer app shows the prices the API returns");
+	}
+
+	private static Map<Integer, Integer> prices(String raw) {
+		Map<Integer, Integer> out = new LinkedHashMap<>();
+		for (String part : list(raw)) {
+			String[] pair = part.split(":");
+			int minutes = Integer.parseInt(pair[0]);
+			int paise = Integer.parseInt(pair[1]);
+			if (pair.length != 2 || minutes < 15 || minutes > 720 || paise < 100 || paise > MAX_PAISE
+					|| out.put(minutes, paise) != null) {
+				throw new IllegalArgumentException("Pairs of minutes:paise, each duration once, at least 100 paise");
+			}
+		}
+		return out;
 	}
 
 	// ---------------------------------------------------------------- types
@@ -387,19 +444,20 @@ public class SettingCatalog {
 				throw new IllegalArgumentException("Must be between " + min + " and " + max);
 			}
 			return value;
-		}, fallback));
+		}, fallback)).rule("integer", "whole number from " + min + " to " + max);
 	}
 
 	private Setting<Boolean> flag(String key, boolean fallback) {
-		return define(key, raw -> Boolean.parseBoolean(matching(raw, "true|false")), fallback);
+		return define(key, raw -> Boolean.parseBoolean(matching(raw, "true|false")), fallback).rule("boolean", "true or false");
 	}
 
 	private <E extends Enum<E>> Setting<E> choice(String key, Class<E> type, E fallback) {
-		return define(key, raw -> Enum.valueOf(type, raw.trim()), fallback);
+		return define(key, raw -> Enum.valueOf(type, raw.trim()), fallback).rule("choice",
+				Arrays.stream(type.getEnumConstants()).map(Enum::name).collect(Collectors.joining(", ")));
 	}
 
 	private Setting<String> text(String key, int max) {
-		return define(key, raw -> bounded(raw, max), "");
+		return define(key, raw -> bounded(raw, max), "").rule("text", "1 to " + max + " characters");
 	}
 
 	private static String bounded(String raw, int max) {

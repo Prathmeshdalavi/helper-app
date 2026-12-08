@@ -38,7 +38,7 @@ public class AdminAuthController {
 
 	public record NewAdmin(@NotBlank String phone, @NotBlank @Size(max = 254) String email,
 			@NotBlank @Size(max = 128) String password,
-			@NotBlank @Pattern(regexp = "SUPER_ADMIN|OPERATIONS|FINANCE|VERIFICATION|SUPPORT") String role) {
+			@NotBlank @Pattern(regexp = "SUPER_ADMIN|OPERATIONS|FINANCE|VERIFICATION|SUPPORT|MARKETING|AUDITOR") String role) {
 	}
 
 	private final AdminAuthService auth;
@@ -72,6 +72,7 @@ public class AdminAuthController {
 	public ApiResponse<Map<String, Object>> create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody NewAdmin req) {
 		CurrentUser.id(jwt);
 		UUID id = auth.create(req.phone(), req.email(), req.password(), req.role());
+		auth.holdApprovals(id);
 		return ApiResponse.ok(Map.of("id", id));
 	}
 

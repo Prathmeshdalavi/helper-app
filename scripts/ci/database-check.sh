@@ -13,7 +13,7 @@ major="$(( $(sql -d hercare_test -c 'show server_version_num') / 10000 ))"
 if [ "$EXPECT_POSTGIS" = true ]; then
   sql -d hercare_test -c 'create database hercare_spatial'
   sql -d hercare_spatial -f "$here/postgis-check.sql"
-  spatial="PostGIS $(sql -d hercare_spatial -c 'select postgis_lib_version()'): spatial queries passed (infrastructure only; the application does not use PostGIS)"
+  spatial="PostGIS $(sql -d hercare_spatial -c 'select postgis_lib_version()'): spatial queries passed (server check; the zone tests of the application run its PostGIS path)"
 else
   spatial="PostGIS not part of this job"
 fi

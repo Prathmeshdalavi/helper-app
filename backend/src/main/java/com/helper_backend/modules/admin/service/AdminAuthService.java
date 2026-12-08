@@ -67,6 +67,8 @@ public class AdminAuthService implements ApplicationRunner {
 	private final PasswordEncoder passwords = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
 	private final String unknownAccountHash = passwords.encode(UUID.randomUUID().toString());
 
+	@Value("${admin.approval-hold:24h}")
+	private Duration approvalHold;
 	@Value("${admin.bootstrap.email:}")
 	private String bootstrapEmail;
 	@Value("${admin.bootstrap.password:}")
@@ -99,10 +101,7 @@ public class AdminAuthService implements ApplicationRunner {
 
 	@Transactional
 	public UUID create(String phone, String email, String password, String role) {
-		if (password == null || password.length() < 12) {
-			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
-					Map.of("password", "Use at least 12 characters"));
-		}
+		requireStrong(password);
 		if (phone == null || !phone.matches(PhoneNumbers.NATIONAL_REGEX)) {
 			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
 					Map.of("phone", "Enter a valid 10-digit mobile number"));
@@ -201,6 +200,112 @@ public class AdminAuthService implements ApplicationRunner {
 		return live == 0 ? null
 				: db.find("SELECT admin_role FROM admin_accounts WHERE user_id = ? AND active", user)
 						.map(r -> r.str("admin_role")).orElse(null);
+	}
+
+	// ---------------------------------------------------------------- account management
+
+	/** A login made or reset by someone else cannot approve anything for a while. */
+	@Transactional
+	public void holdApprovals(UUID user) {
+		db.update("UPDATE admin_accounts SET approvals_blocked_until = ? WHERE user_id = ?",
+				clock.instant().plus(approvalHold), user);
+	}
+
+	/** Role or active flag. Takes effect on the very next request, because every request re-reads them. */
+	@Transactional
+	public void update(UUID actor, UUID target, String role, Boolean active) {
+		// Locks every super admin, so two of them cannot remove each other at the same moment.
+		db.rows("SELECT user_id FROM admin_accounts WHERE admin_role = 'SUPER_ADMIN' ORDER BY user_id FOR UPDATE");
+		requireStillSuper(actor);
+		if (actor.equals(target)) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "Another super admin must change your own access");
+		}
+		Db.Row a = db.require("Administrator", "SELECT * FROM admin_accounts WHERE user_id = ? FOR UPDATE", target);
+		String nextRole = role == null ? a.str("admin_role") : role;
+		boolean nextActive = active == null ? a.bool("active") : active;
+		db.update("UPDATE admin_accounts SET admin_role = ?, active = ? WHERE user_id = ?", nextRole, nextActive,
+				target);
+		if (!nextRole.equals(a.str("admin_role")) || !nextActive) {
+			revokeAll(target);
+		}
+		audit.record(actor, "ADMIN_ACCESS_CHANGED", "user", target,
+				a.str("admin_role") + " -> " + nextRole + (nextActive ? " active" : " disabled"));
+	}
+
+	/** New password, authenticator removed (enrolled again at next sign-in), every session ended. */
+	@Transactional
+	public void resetCredentials(UUID actor, UUID target, String password) {
+		requireStillSuper(actor);
+		if (actor.equals(target)) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "Change your own password instead");
+		}
+		requireStrong(password);
+		if (db.update("UPDATE admin_accounts SET password_hash = ?, totp_secret = NULL, totp_enabled = false, "
+				+ "last_totp_step = NULL, failed_attempts = 0, locked_until = NULL WHERE user_id = ?",
+				passwords.encode(password), target) == 0) {
+			throw new ApiException(ErrorCode.NOT_FOUND, "Administrator not found");
+		}
+		holdApprovals(target);
+		revokeAll(target);
+		audit.record(actor, "ADMIN_CREDENTIALS_RESET", "user", target, null);
+	}
+
+	@Transactional(noRollbackFor = ApiException.class)
+	public void changePassword(UUID user, UUID currentSession, String current, String next) {
+		limiter.hit("admin-password", user.toString(), 5, LOCKOUT);
+		Db.Row a = db.require("Administrator",
+				"SELECT password_hash FROM admin_accounts WHERE user_id = ? AND active FOR UPDATE", user);
+		if (!passwords.matches(current, a.str("password_hash"))) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
+					Map.of("currentPassword", "That is not your password"));
+		}
+		requireStrong(next);
+		db.update("UPDATE admin_accounts SET password_hash = ? WHERE user_id = ?", passwords.encode(next), user);
+		db.update("UPDATE admin_sessions SET revoked_at = now() WHERE user_id = ? AND revoked_at IS NULL "
+				+ "AND id IS DISTINCT FROM ?", user, currentSession);
+		audit.record(user, "ADMIN_PASSWORD_CHANGED", "user", user, null);
+	}
+
+	@Transactional(readOnly = true)
+	public List<Map<String, Object>> sessions(UUID user) {
+		return db.json("SELECT id AS \"id\", created_at AS \"createdAt\", last_seen_at AS \"lastSeenAt\", "
+				+ "expires_at AS \"expiresAt\" FROM admin_sessions WHERE user_id = ? AND revoked_at IS NULL "
+				+ "AND expires_at > ? AND last_seen_at > ? ORDER BY created_at DESC", user, clock.instant(),
+				clock.instant().minus(IDLE_TIMEOUT));
+	}
+
+	@Transactional
+	public void endSession(UUID user, UUID session) {
+		if (db.update("UPDATE admin_sessions SET revoked_at = now() WHERE id = ? AND user_id = ? "
+				+ "AND revoked_at IS NULL", session, user) == 0) {
+			throw new ApiException(ErrorCode.NOT_FOUND, "Session not found");
+		}
+		audit.record(user, "ADMIN_SESSION_ENDED", "admin_session", session, null);
+	}
+
+	@Transactional
+	public void endAllSessions(UUID actor, UUID target) {
+		revokeAll(target);
+		audit.record(actor, "ADMIN_SESSIONS_ENDED", "user", target, null);
+	}
+
+	private void revokeAll(UUID user) {
+		db.update("UPDATE admin_sessions SET revoked_at = now() WHERE user_id = ? AND revoked_at IS NULL", user);
+	}
+
+	/** A super admin who was just demoted by another cannot finish a change that was already in flight. */
+	private void requireStillSuper(UUID actor) {
+		if (db.count("SELECT count(*) FROM admin_accounts WHERE user_id = ? "
+				+ "AND (NOT active OR admin_role <> 'SUPER_ADMIN')", actor) > 0) {
+			throw new ApiException(ErrorCode.FORBIDDEN, "Super admins only");
+		}
+	}
+
+	private static void requireStrong(String password) {
+		if (password == null || password.length() < 12) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "Validation failed",
+					Map.of("password", "Use at least 12 characters"));
+		}
 	}
 
 	private void fail(Db.Row account, Instant now) {

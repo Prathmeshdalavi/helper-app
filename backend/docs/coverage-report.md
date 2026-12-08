@@ -4,9 +4,9 @@
 
 | Item | Result |
 |---|---|
-| API operations | 172 (OpenAPI export) |
-| Database | 14 Flyway migrations, 76 application tables |
-| Backend tests (PostgreSQL 18, JDK 17 and 21) | 155 run, 0 failures, 0 errors, 0 skipped |
+| API operations | 203 (OpenAPI export) |
+| Database | 15 Flyway migrations, 76 application tables |
+| Backend tests (PostgreSQL 18, JDK 17 and 21) | 166 run, 0 failures, 0 errors, 0 skipped |
 | App integration | both apps are connected for their existing screens; features added in V11 and V12 have no screens |
 
 Current classification by module: [module status](../../docs/module-status.md). The screen table below was
@@ -36,9 +36,8 @@ Every job runs all tests (and fails if one is skipped or not found), publishes t
 scans dependencies, builds the image, runs it in production mode and checks health, the database connection,
 all Flyway migrations and a restart.
 
-**PostGIS:** job 3 only proves the *infrastructure* works with it (extension and spatial queries in a throwaway
-database). Since V14 zone coverage uses PostGIS when it is installed, but that code has not run in CI yet
-(V14 is not pushed); locally only the Java fallback ran. The latest CI run is for commit 7c52a4d, before V14.
+**PostGIS:** in run 48027315381 (commit 468104f, V14) all three jobs passed with 155 tests each, and the
+PostGIS job ran the application's PostGIS zone path. The V15 admin changes have not run in CI yet.
 
 ## Not verified
 
@@ -115,7 +114,7 @@ database). Since V14 zone coverage uses PostGIS when it is installed, but that c
 | Worker | `benefits/insurance_screen` | Policies and nominee | GET insurance; PUT nominee | insurance_policies, nominees | Complete; policies entered by operations | Automated + live | Waiting for frontend |
 | Worker | `benefits/hospitals_screen` | Hospital search | GET /experts/hospitals | hospitals | Complete; real data needed, directions need maps | Automated + live | Waiting for frontend |
 | Worker | `updates/updates_tab` | Updates and stories | GET /experts/me/updates | announcements, stories | Complete | Automated + live | Waiting for frontend |
-| Admin | `DashboardPage` | "Dashboard coming soon" placeholder | none for the screen; 27 operations endpoints provided | audit_log and the above | No screen to support yet | Automated + live | n/a |
+| Admin | `DashboardPage` | "Dashboard coming soon" placeholder | none for the screen; 83 admin operations provided (see the [admin integration guide](admin-integration-guide.md)) | audit_log and the above | No screen to support yet | Automated + live | n/a |
 
 ## Remaining third-party requirements
 
@@ -132,7 +131,7 @@ database). Since V14 zone coverage uses PostGIS when it is installed, but that c
 ## Known limitations
 
 - Decisions D1 to D5 in the [integration guide](frontend-integration-guide.md#5-decisions-needed-from-the-product-owners).
-- Lists are capped (about 100 rows) rather than fully paginated.
+- App lists and the older admin lists are capped (about 100 rows); the lists under `/api/v1/admin/records` are paginated.
 - Data export and account deletion exist as APIs only ("Manage data" is coming soon in the apps).
 - Uploads replaced by a newer file stay on disk; no retention job yet.
 - New modules use parameterised SQL through a small helper, while the older auth and catalog modules use JPA.
