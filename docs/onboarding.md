@@ -1,9 +1,10 @@
 # Onboarding
 
-1. Install JDK 21, Flutter 3.x, Node 22, Docker.
+1. Install JDK 17, Flutter 3.x, Node 22, Docker.
 2. `cp .env.example .env`, then `docker compose up -d`.
-3. Backend: `cd backend && ./mvnw spring-boot:run`. Check `GET http://localhost:8080/api/v1/system/ping`.
-   The `dev` profile is the default; override secrets with env vars.
+3. Backend (Windows): `scripts\run-backend.ps1`. Elsewhere:
+   `cd backend && SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run`. There is no default profile.
+   Check `GET http://localhost:8080/api/v1/system/ping`.
 4. Mobile: `cd mobile/customer_app && flutter pub get && flutter run --dart-define-from-file=env/dev.json`.
    Android emulator reaches the host at `10.0.2.2`; a real phone needs your LAN IP in `env/dev.json`.
 5. Admin: `cd admin-web && cp .env.example .env.local && npm install && npm run dev`.

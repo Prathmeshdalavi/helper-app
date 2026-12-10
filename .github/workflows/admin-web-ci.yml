@@ -1,22 +1,131 @@
 name: admin-web
 on:
   pull_request:
-    paths: ["admin-web/**"]
+    paths: ["admin-web/**", ".github/workflows/admin-web-ci.yml"]
   push:
-    branches: [main]
-    paths: ["admin-web/**"]
+    branches: [main, admin-web-dev, "integration/**"]
+    paths: ["admin-web/**", ".github/workflows/admin-web-ci.yml"]
+  # GitHub offers the "Run workflow" button once this file is on the default branch.
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  build:
+  checks:
+    name: types, lint, unit tests, audit, build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: admin-web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: admin-web/package-lock.json
       - run: npm ci
+      - name: Check dependencies for known vulnerabilities
+        run: |
+          npm audit --audit-level=low
+          echo "::notice title=Dependencies::npm audit found no known vulnerabilities"
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Unit and component tests
+        run: npx vitest run --reporter=default --reporter=json --outputFile.json=test-results/unit.json
+      - name: Publish unit test counts
+        if: ${{ !cancelled() }}
+        run: node scripts/test-report.mjs unit test-results/unit.json
       - run: npm run build
+
+  browser:
+    name: browser tests against the nginx image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: hercare_admin_dev_test
+          POSTGRES_USER: hercare
+          POSTGRES_PASSWORD: ci_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hercare -d hercare_admin_dev_test" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # Everything here is a throwaway value for a database that exists only during this job.
+      E2E_API: http://127.0.0.1:8090/api/v1
+      E2E_BASE_URL: http://localhost:8088
+      E2E_BROWSER: chrome
+      E2E_PGPORT: "5432"
+      PGPASSWORD: ci_password
+      E2E_SECURE_COOKIE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - name: Package the backend
+        working-directory: backend
+        # Only packaged here: its tests run in the backend workflow.
+        run: chmod +x mvnw && ./mvnw -B -q -DskipTests package
+      - name: Start the backend with simulated providers
+        working-directory: backend
+        env:
+          SPRING_PROFILES_ACTIVE: dev
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/hercare_admin_dev_test
+          DB_USERNAME: hercare
+          DB_PASSWORD: ci_password
+          ADMIN_EMAIL: owner@e2e.test
+          ADMIN_PASSWORD: E2e-only-Owner-1!
+          ADMIN_PHONE: "9000000001"
+        # Forwarded headers and the Secure cookie as in production.
+        run: |
+          nohup java -jar target/*.jar --server.port=8090 --server.forward-headers-strategy=native \
+            --admin.insecure-cookie=false --rules.enforce-operating-hours=false \
+            --admin.rate.requests-per-minute=100000 --admin.rate.changes-per-minute=100000 \
+            --admin.rate.exports-per-minute=1000 > "$RUNNER_TEMP/backend.log" 2>&1 &
+          timeout 180 bash -c 'until grep -q "Started HelperBackendApplication" "$RUNNER_TEMP/backend.log"; do
+            grep -q "Application run failed" "$RUNNER_TEMP/backend.log" && exit 1; sleep 3; done' ||
+            { grep -E "ERROR|Caused by" "$RUNNER_TEMP/backend.log" | head -n 20; echo "::error::The backend did not start"; exit 1; }
+      - name: Build and run the dashboard image
+        working-directory: admin-web
+        run: |
+          docker build -t hercare-admin-web:ci .
+          docker run -d --name admin-web -p 8088:80 --add-host=host.docker.internal:host-gateway \
+            -e API_UPSTREAM=http://host.docker.internal:8090 hercare-admin-web:ci
+          timeout 60 bash -c 'until curl -sf http://localhost:8088/ > /dev/null; do sleep 2; done'
+          docker exec admin-web nginx -t
+      - name: Check the container
+        working-directory: admin-web
+        run: bash scripts/container-check.sh http://localhost:8088
+      - name: Browser tests
+        working-directory: admin-web
+        run: |
+          export E2E_BACKEND_LOG="$RUNNER_TEMP/backend.log"
+          npm ci
+          npm run e2e:seed
+          PLAYWRIGHT_JSON_OUTPUT_NAME=test-results-report/browser.json npx playwright test --reporter=list,github,json
+      - name: Publish browser test counts
+        if: ${{ !cancelled() }}
+        working-directory: admin-web
+        # The one expected skip is the test that only takes documentation screenshots.
+        run: node scripts/test-report.mjs browser test-results-report/browser.json 1
+      - name: Show the container log
+        if: ${{ failure() }}
+        run: docker logs admin-web 2>&1 | tail -n 100 || true
+      - name: Upload failure details
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-results
+          path: admin-web/test-results
+          retention-days: 7
+          if-no-files-found: ignore

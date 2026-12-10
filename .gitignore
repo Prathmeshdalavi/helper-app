@@ -16,3 +16,15 @@ Thumbs.db
 *.keystore
 google-services.json
 GoogleService-Info.plist
+
+# Uploads and database dumps
+var/
+backups/
+*.dump
+
+# Flutter tooling output created at the mobile/ root (not part of either app)
+/mobile/.dart_tool/
+/mobile/.flutter-plugins-dependencies
+/mobile/android/
+/mobile/build/
+/mobile/ios/

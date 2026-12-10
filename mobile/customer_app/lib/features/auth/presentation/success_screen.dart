@@ -1,30 +1,41 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/network/backend.dart';
+import '../data/session.dart';
 import '../domain/auth_args.dart';
 
 /// Shown right after OTP verification, then moves on to home.
-class SuccessScreen extends StatefulWidget {
+class SuccessScreen extends ConsumerStatefulWidget {
   const SuccessScreen({super.key, this.args});
 
   final AuthArgs? args;
 
   @override
-  State<SuccessScreen> createState() => _SuccessScreenState();
+  ConsumerState<SuccessScreen> createState() => _SuccessScreenState();
 }
 
-class _SuccessScreenState extends State<SuccessScreen> {
+class _SuccessScreenState extends ConsumerState<SuccessScreen> {
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _timer = Timer(const Duration(milliseconds: 2600), () {
-      if (mounted) context.go(Routes.home);
+      if (!mounted) return;
+      final args = widget.args;
+      // With a server the OTP screen has already signed us in.
+      if (args != null && ref.read(backendProvider) == null) {
+        ref
+            .read(sessionProvider.notifier)
+            .signIn(name: args.name, phone: args.phone);
+      }
+      context.go(Routes.home);
     });
   }
 
@@ -112,7 +123,7 @@ class _SuccessScreenState extends State<SuccessScreen> {
               const Text(
                 'Add your address to see helpers near you.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: Color(0xFF6B6577)),
+                style: TextStyle(fontSize: 13, color: Color(0xFF5E5E5E)),
               ),
               const SizedBox(height: 28),
               Container(

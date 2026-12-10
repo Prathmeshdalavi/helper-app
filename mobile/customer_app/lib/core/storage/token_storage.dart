@@ -23,6 +23,27 @@ class TokenStorage {
   Future<void> clear() async {
     await _storage.delete(key: _accessKey);
     await _storage.delete(key: _refreshKey);
+    await _storage.delete(key: _profileKey);
+  }
+
+  static const _profileKey = 'profile';
+
+  /// The last profile the server gave, so a restart without a connection can
+  /// still open the signed-in app. Never used to decide anything on its own.
+  Future<String?> readProfile() async {
+    try {
+      return await _storage.read(key: _profileKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveProfile(String json) async {
+    try {
+      await _storage.write(key: _profileKey, value: json);
+    } catch (_) {
+      // Only a convenience for offline starts.
+    }
   }
 }
 

@@ -2,7 +2,7 @@
 
 - **Auth:** short-lived access JWT (15 min, HS256 today) + refresh token (30 d, stored hashed, rotated on use). Roles in the `roles` claim.
 - **Secrets:** environment variables only; prod config has no defaults. `.env` files are git-ignored.
-- **Passwords/PINs:** BCrypt (cost 12). OTPs expire, are single-use and rate-limited (Redis).
+- **Passwords/PINs:** BCrypt (cost 12). OTPs expire, are single-use and rate-limited (counters in PostgreSQL, safe across instances).
 - **Input:** validate every DTO with Bean Validation; never build SQL by string concatenation (use JPA/parameters).
 - **Transport:** HTTPS only in staging/prod; CORS limited to `CORS_ALLOWED_ORIGINS`.
 - **Errors:** no stack traces or internals in responses (`GlobalExceptionHandler`).
