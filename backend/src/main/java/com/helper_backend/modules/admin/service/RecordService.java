@@ -134,7 +134,7 @@ public class RecordService {
 				+ "c.max_discount_paise AS \"maxDiscountPaise\", c.min_service_paise AS \"minServicePaise\", "
 				+ "c.first_booking_only AS \"firstBookingOnly\", c.per_user_limit AS \"perUserLimit\", "
 				+ "c.total_limit AS \"totalLimit\", c.starts_at AS \"startsAt\", c.ends_at AS \"endsAt\", "
-				+ "c.active AS \"active\", (SELECT count(*) FROM coupon_redemptions r WHERE r.coupon_code = c.code) "
+				+ "c.active AS \"active\", c.advertised AS \"advertised\", (SELECT count(*) FROM coupon_redemptions r WHERE r.coupon_code = c.code) "
 				+ "AS \"redemptions\" FROM coupons c", List.of("code"), List.of("active"), "startsAt", "code");
 		define("coupon-redemptions", "coupons", "SELECT r.booking_id AS \"bookingId\", r.coupon_code AS \"code\", "
 				+ "r.user_id AS \"userId\", r.discount_paise AS \"discountPaise\", r.created_at AS \"createdAt\" "

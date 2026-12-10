@@ -101,6 +101,22 @@ public class SafetyService {
 		audit.record(user, "USER_BLOCKED", "user", other, null);
 	}
 
+	/** The people the caller has blocked, by first name only. */
+	public List<Map<String, Object>> blocks(UUID user) {
+		return db.json("SELECT x.blocked_id AS \"userId\", split_part(coalesce(u.full_name, ''), ' ', 1) AS \"name\" "
+				+ "FROM user_blocks x JOIN users u ON u.id = x.blocked_id WHERE x.blocker_id = ? ORDER BY 2", user);
+	}
+
+	public void unblock(UUID user, UUID other) {
+		if (db.update("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", user, other) > 0) {
+			audit.record(user, "USER_UNBLOCKED", "user", other, null);
+		}
+	}
+
+	public List<Map<String, Object>> consents(UUID user) {
+		return db.json("SELECT document AS \"document\", version AS \"version\" FROM consents WHERE user_id = ?", user);
+	}
+
 	public Map<String, Object> complain(UUID user, UUID bookingId, String category, String description) {
 		Db.Row b = participant(user, bookingId);
 		Instant ended = b.time("completed_at") != null ? b.time("completed_at") : b.time("cancelled_at");

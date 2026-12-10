@@ -188,8 +188,8 @@ class LocationIntegrationTest extends IntegrationTestSupport {
 		assertThat(isOffered(expert, northern)).isTrue();
 		assertThat(wide).isNotNull();
 
-		// An address without a map pin cannot be checked and is accepted, as before.
-		Login unpinned = customerAt(null, null);
-		instantBooking(unpinned, null);
+		// An address without a location cannot be checked against the service area, so it is refused.
+		money("/bookings", customerAt(null, null), "{\"kind\":\"INSTANT\",\"serviceTitle\":\"Cleaning\",\"minutes\":60}")
+				.fails(409, "SLOT_UNAVAILABLE");
 	}
 }

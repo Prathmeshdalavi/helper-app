@@ -20,7 +20,13 @@ class MemoryTokens extends TokenStorage {
   }
 
   @override
-  Future<void> clear() async => access = refresh = null;
+  Future<void> clear() async => access = refresh = profile = null;
+
+  String? profile;
+  @override
+  Future<String?> readProfile() async => profile;
+  @override
+  Future<void> saveProfile(String json) async => profile = json;
 }
 
 /// A [Backend] wired like the app's own client.

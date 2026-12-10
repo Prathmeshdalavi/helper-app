@@ -9,3 +9,4 @@ playwright-report
 test-results
 e2e/.state.json
 test-results-report
+*.tsbuildinfo

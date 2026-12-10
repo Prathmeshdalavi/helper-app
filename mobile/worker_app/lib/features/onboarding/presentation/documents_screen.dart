@@ -87,6 +87,7 @@ class DocumentsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final docs = ref.watch(kycProvider);
+    final notes = ref.watch(kycNotesProvider);
     final ready = KycDoc.values
         .where((d) => d.required)
         .every((d) => docs[d] != DocStatus.missing);
@@ -132,6 +133,17 @@ class DocumentsScreen extends ConsumerWidget {
                             color: AppColors.textMuted,
                           ),
                         ),
+                        if (docs[doc] == DocStatus.missing &&
+                            notes[doc] != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Not accepted: ${notes[doc]}. Please send it again.',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

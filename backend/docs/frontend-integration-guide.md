@@ -67,7 +67,7 @@ job photos) and, for distance and SOS, a location package.
 | OTP `auth/presentation/otp_screen.dart` | verify | `POST /auth/worker/verify-otp` | |
 | Language `onboarding/presentation/language_screen.dart` | choose | `PUT /experts/me/language` | |
 | Profile setup `onboarding/presentation/profile_setup_screen.dart` | name, area, skills | `PUT /experts/me/profile` | Skill ids are the `HomeTask` names. |
-| Documents `onboarding/presentation/documents_screen.dart` | upload | `POST /experts/me/documents/{aadhaar\|pan\|photo\|police}` (multipart `file`) | Real photo capture, JPEG/PNG up to 5 MB. Rejected shows as `missing`. |
+| Documents `onboarding/presentation/documents_screen.dart` | upload | `POST /experts/me/documents/{aadhaar\|pan\|photo\|police}` (multipart `file`) | Real photo capture, JPEG/PNG up to 5 MB. Rejected shows as `missing`; show `documentNotes[type]` from `GET /experts/me` as the reason (done in Step 8). |
 | Home shell / home `home/presentation/home_shell.dart`, `home_tab.dart`, `alert_carousel.dart` | online, today | `PUT /experts/me/availability`, `/location`, `GET /experts/me/today`, `/experts/me` | Handle `KYC_REQUIRED`. Send location while online. |
 | Offer sheet `jobs/presentation/job_offer_sheet.dart` (`offer_dispatcher.dart`) | receive, answer | `GET /experts/me/offers/current`, `POST .../accept`, `.../decline` | Replace the demo dispatcher with polling about every 5 s while online; use `answerWithinSeconds`. No push yet. |
 | Job `jobs/presentation/job_screen.dart` | arrive, photos, code, tasks, finish | `GET /experts/me/jobs/active`, `POST .../arrive`, `.../photos/before`, `.../start`, `PUT .../tasks`, `POST .../photos/after`, `.../complete` | Remove demo code `1234`. Maps button can use `latitude/longitude`. Masked calls and chat have no backend (D4). |
@@ -104,8 +104,15 @@ support replies, safety alerts. Until a UI exists, use Swagger or Postman.
 
 | # | Gap between the app and what can be built today | What the backend does now |
 |---|---|---|
-| D1 | The Offers tab says FIRST20 is "applied automatically at checkout", but checkout shows no discount, and the home banner says `HERCARE20`. | Lists offers; applies **no** discount. Discount rules are needed. |
-| D2 | Customer referral promises a reward but has no code entry. | Not built. |
+| D1 | The Offers tab said FIRST20 was "applied automatically at checkout" and the home banner said `HERCARE20`. | Resolved in the Step 8 completion: the apps show an offer only when `GET /offers` returns it, and it comes only from an active coupon an administrator marked for the app. No claim is bundled in server mode. |
+| D2 | Customer referral promises a reward but has no code entry. | Not built. The apps no longer show any referral amount when a server is used. |
 | D3 | Reschedule, cards, net banking, pay later are "coming soon". | Not built. |
 | D4 | Worker chat and masked calls are demo toasts. | Not built; telephony and chat need a provider. |
 | D5 | How worker pay and coins are earned is only partly visible. | Pay = rate card hourly for the coin level, pro rata. Coins: 3 per five-star visit, 5 after six consecutive working days, 2 for going online before 8 am. Please confirm. |
+
+## 6. Step 8 state
+
+Sections 2 to 4 are the plan the apps were built from; the apps and the Admin Dashboard now call the
+backend. The endpoints and fields added since are listed under "Added in Step 8" in
+[the API reference](api-reference.md), and what is still not connected is in
+[backend gaps](../../admin-web/docs/backend-gaps.md).

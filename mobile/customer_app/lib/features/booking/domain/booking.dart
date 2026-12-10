@@ -17,20 +17,112 @@ enum BookingStatus {
 }
 
 /// Rupee breakdown for one booking.
+///
+/// With a server every figure comes from the server's quote or booking and
+/// nothing is worked out here. The plain constructor makes up a bill for the
+/// bundled demo data only.
 class Bill {
-  const Bill({required this.service, required this.original});
+  const Bill({required this.service, required this.original})
+    : _platformFee = null,
+      _tax = null,
+      _total = null,
+      travel = 0;
 
-  final int service;
-  final int original;
+  const Bill.fromServer({
+    required this.service,
+    required this.original,
+    required this._platformFee,
+    required this._tax,
+    required this._total,
+    this.travel = 0,
+  });
 
-  static const platformFee = 10.0;
+  factory Bill.fromJson(Map<String, dynamic> json) {
+    double money(String key) => (json[key] as num?)?.toDouble() ?? 0;
+    return Bill.fromServer(
+      service: money('service'),
+      original: money('original'),
+      platformFee: money('platformFee'),
+      tax: money('tax'),
+      total: money('total'),
+      travel: money('travel'),
+    );
+  }
 
-  /// 5% on the service, 18% on the platform fee.
-  double get tax => _round(service * 0.05 + platformFee * 0.18);
-  double get total => _round(service + platformFee + tax);
-  int get savings => original - service;
+  final num service;
+  final num original;
+  final double travel;
+  final double? _platformFee;
+  final double? _tax;
+  final double? _total;
+
+  double get platformFee => _platformFee ?? 10;
+  double get tax => _tax ?? _round(service * 0.05 + platformFee * 0.18);
+  double get total => _total ?? _round(service + platformFee + tax);
+  num get savings => original - service;
 
   static double _round(double v) => (v * 100).roundToDouble() / 100;
+}
+
+/// The cancellation and reschedule rules of one quote or booking. The defaults
+/// describe the demo data; with a server they are always replaced.
+class BookingRules {
+  const BookingRules({
+    this.freeCancellationMinutes = 120,
+    this.cancellationFee = 49,
+    this.arrivedFeePercent = 100,
+    this.rescheduleLimit = 1,
+    this.reschedulesUsed = 0,
+    this.maxExtraMinutes = 240,
+  });
+
+  factory BookingRules.fromJson(Map<String, dynamic>? json) {
+    const demo = BookingRules();
+    if (json == null) return demo;
+    int whole(String key, int other) => (json[key] as num?)?.round() ?? other;
+    return BookingRules(
+      freeCancellationMinutes: whole(
+        'freeCancellationMinutes',
+        demo.freeCancellationMinutes,
+      ),
+      cancellationFee:
+          (json['cancellationFee'] as num?)?.toDouble() ?? demo.cancellationFee,
+      arrivedFeePercent: whole('arrivedFeePercent', demo.arrivedFeePercent),
+      rescheduleLimit: whole('rescheduleLimit', demo.rescheduleLimit),
+      reschedulesUsed: whole('reschedulesUsed', 0),
+      maxExtraMinutes: whole('maxExtraMinutes', demo.maxExtraMinutes),
+    );
+  }
+
+  final int freeCancellationMinutes;
+  final double cancellationFee;
+  final int arrivedFeePercent;
+  final int rescheduleLimit;
+  final int reschedulesUsed;
+  final int maxExtraMinutes;
+
+  /// "2 hours" or "90 minutes".
+  String get cutoffLabel => freeCancellationMinutes % 60 == 0
+      ? '${freeCancellationMinutes ~/ 60} hours'
+      : '$freeCancellationMinutes minutes';
+
+  String get arrivedText => arrivedFeePercent >= 100
+      ? 'the full charge applies'
+      : '$arrivedFeePercent% of the total applies';
+}
+
+/// Extra time that is waiting for, or has had, the expert's answer.
+class ExtensionRequest {
+  const ExtensionRequest({
+    required this.status,
+    required this.minutes,
+    required this.price,
+  });
+
+  /// PENDING, APPROVED, DECLINED, USED or WITHDRAWN.
+  final String status;
+  final int minutes;
+  final double price;
 }
 
 class Address {
@@ -39,12 +131,19 @@ class Address {
     required this.label,
     required this.line1,
     required this.line2,
+    this.latitude,
+    this.longitude,
   });
 
   final String id;
   final String label;
   final String line1;
   final String line2;
+
+  /// Set when the customer added the phone's location to this address. The
+  /// server uses them for the service area and local prices.
+  final double? latitude;
+  final double? longitude;
 
   String get full => '$line1, $line2';
 }
@@ -105,6 +204,7 @@ class BookingDraft {
   final String? expertName;
   final String? expertId;
 
+  /// Demo only: with a server the bill comes from the quote.
   Bill get bill => Bill(service: price, original: originalPrice);
 
   String get durationLabel => '$minutes min';
@@ -130,7 +230,24 @@ class Booking {
     this.extraStar = false,
     this._code,
     this.cancelFee,
+    this._bill,
+    this.rules = const BookingRules(),
+    this.serverStatus = '',
+    this.refundAmount,
+    this.chargedFee,
+    this.extensionRequest,
   });
+
+  final Bill? _bill;
+  final BookingRules rules;
+
+  /// The server's own word, e.g. "ASSIGNED"; empty in demo data.
+  final String serverStatus;
+
+  /// Set once a cancelled visit has been refunded.
+  final double? refundAmount;
+  final double? chargedFee;
+  final ExtensionRequest? extensionRequest;
 
   final String id;
   final String? _code;
@@ -210,10 +327,25 @@ class Booking {
       arrivedAt: time(json['arrivedAt']),
       startedAt: time(json['startedAt']),
       cancelFee: (cancellation?['fee'] as num?)?.toDouble(),
+      bill: json['bill'] == null
+          ? null
+          : Bill.fromJson(json['bill'] as Map<String, dynamic>),
+      rules: BookingRules.fromJson(json['terms'] as Map<String, dynamic>?),
+      serverStatus: json['status'] as String? ?? '',
+      refundAmount: (json['refundAmount'] as num?)?.toDouble(),
+      chargedFee: (json['cancelFee'] as num?)?.toDouble(),
+      extensionRequest: switch (json['extensionRequest']) {
+        final Map<String, dynamic> r => ExtensionRequest(
+          status: r['status'] as String,
+          minutes: whole(r['minutes']),
+          price: (r['price'] as num).toDouble(),
+        ),
+        _ => null,
+      },
     );
   }
 
-  Bill get bill => draft.bill;
+  Bill get bill => _bill ?? draft.bill;
   int get totalMinutes => draft.minutes + extraMinutes;
   DateTime get start => draft.start;
   DateTime get end => start.add(Duration(minutes: totalMinutes));
@@ -242,6 +374,12 @@ class Booking {
     id: id,
     code: _code,
     cancelFee: cancelFee,
+    bill: _bill,
+    rules: rules,
+    serverStatus: serverStatus,
+    refundAmount: refundAmount,
+    chargedFee: chargedFee,
+    extensionRequest: extensionRequest,
     draft: draft,
     address: address,
     status: status ?? this.status,

@@ -181,10 +181,20 @@ public abstract class IntegrationTestSupport {
 				r.at("$.data.refreshToken"));
 	}
 
+	/** A customer whose saved address is located inside a served zone, which booking requires. */
 	protected Login customer() {
+		return customer(",\"latitude\":19.0330,\"longitude\":73.0297");
+	}
+
+	/** An address saved before locations were asked for, or by someone who declined to share one. */
+	protected Login customerWithoutLocation() {
+		return customer("");
+	}
+
+	private Login customer(String location) {
 		Login c = signIn("/auth/verify-otp", randomPhone(), ",\"name\":\"Asha Rao\"");
-		post("/users/me/addresses", c,
-				"{\"label\":\"Home\",\"line1\":\"12 Lake View\",\"line2\":\"Koramangala, Bengaluru\"}").ok();
+		post("/users/me/addresses", c, "{\"label\":\"Home\",\"line1\":\"12 Lake View\",\"line2\":\"Koramangala, Bengaluru\""
+				+ location + "}").ok();
 		return c;
 	}
 

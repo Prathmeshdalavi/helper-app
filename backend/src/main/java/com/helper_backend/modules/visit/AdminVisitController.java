@@ -41,7 +41,7 @@ public class AdminVisitController {
 	public record Coupon(@NotBlank @Pattern(regexp = "[A-Za-z0-9]{3,20}") String code,
 			@Min(1) @Max(100) Integer percent, @Min(1) @Max(100000) Integer flat,
 			@Min(1) @Max(100000) Integer maxDiscount, @Min(0) @Max(100000) int minService, boolean firstBookingOnly,
-			@Min(1) int perUserLimit, @Min(1) Integer totalLimit, Instant endsAt, boolean active) {
+			@Min(1) int perUserLimit, @Min(1) Integer totalLimit, Instant endsAt, boolean active, Boolean advertised) {
 	}
 
 	public record Checks(LocalDate dateOfBirth, Boolean addressProofVerified, Boolean livenessVerified,
@@ -72,7 +72,8 @@ public class AdminVisitController {
 	@PutMapping("/coupons")
 	public ApiResponse<Void> saveCoupon(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Coupon c) {
 		coupons.save(caller(jwt), c.code(), c.percent(), c.flat(), c.maxDiscount(), c.minService(),
-				c.firstBookingOnly(), c.perUserLimit(), c.totalLimit(), c.endsAt(), c.active());
+				c.firstBookingOnly(), c.perUserLimit(), c.totalLimit(), c.endsAt(), c.active(),
+				c.advertised());
 		return ApiResponse.ok(null);
 	}
 

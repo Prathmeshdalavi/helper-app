@@ -112,6 +112,8 @@ public class EarningsService {
 		out.put("hasPan", pan);
 		out.put("earlyLimit", Money.rupees(earlyLimit(expert, pan)));
 		out.put("earlyStep", Money.rupees(configuration.current().get(settings.earlyPayoutStepPaise)));
+		out.put("payoutAccountStatus", db.find("SELECT verification_status FROM payout_accounts WHERE expert_id = ?",
+				expert).map(r -> r.str("verification_status")).orElse(null));
 		out.put("payoutAccount", db.find("SELECT masked FROM payout_accounts WHERE expert_id = ?", expert)
 				.map(r -> r.str("masked")).orElse(null));
 		return out;

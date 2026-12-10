@@ -226,21 +226,26 @@ class HomeTab extends ConsumerWidget {
             ),
             onTap: () =>
                 ref.read(homeTabProvider.notifier).show(HomeTabId.refer),
-            child: const Row(
+            child: Row(
               children: [
-                IconTile(Icons.group_add_rounded, fill: AppColors.card),
-                SizedBox(width: 14),
+                const IconTile(Icons.group_add_rounded, fill: AppColors.card),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Bring a friend, earn together',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        // No reward is promised unless HerCare has approved one.
+                        ref.watch(backendProvider) == null
+                            ? 'Bring a friend, earn together'
+                            : 'Bring a friend to HerCare',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       Text(
-                        'Up to ₹5,000 for each friend who joins',
-                        style: TextStyle(
+                        ref.watch(backendProvider) == null
+                            ? 'Up to ₹5,000 for each friend who joins'
+                            : 'Invite someone you know to work with us',
+                        style: const TextStyle(
                           fontSize: 12.5,
                           color: AppColors.textMuted,
                         ),

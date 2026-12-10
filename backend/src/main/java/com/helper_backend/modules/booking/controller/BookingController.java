@@ -56,6 +56,13 @@ public class BookingController {
 		return ApiResponse.ok(bookings.options("EXTEND"));
 	}
 
+	/** A price preview. It creates nothing; the booking is priced again when it is made. */
+	@PostMapping("/bookings/quote")
+	public ApiResponse<Map<String, Object>> quote(@AuthenticationPrincipal Jwt jwt,
+			@Valid @RequestBody CreateBookingRequest req) {
+		return ApiResponse.ok(bookings.quote(CurrentUser.id(jwt), req));
+	}
+
 	@PostMapping("/bookings")
 	public ApiResponse<Object> create(@AuthenticationPrincipal Jwt jwt,
 			@RequestHeader(value = "Idempotency-Key", required = false) String key,

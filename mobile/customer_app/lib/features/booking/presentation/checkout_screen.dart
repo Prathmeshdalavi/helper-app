@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../home/presentation/widgets/common.dart';
 import '../../account/data/address_store.dart';
@@ -11,6 +13,7 @@ import '../../account/presentation/saved_addresses_sheet.dart';
 import '../data/booking_store.dart';
 import '../domain/booking.dart';
 import '../domain/when.dart';
+import 'quote_widgets.dart';
 
 /// Order summary: what, when, where, the bill and the policy, then pay.
 class CheckoutScreen extends ConsumerWidget {
@@ -32,7 +35,13 @@ class CheckoutScreen extends ConsumerWidget {
         ),
       );
     }
-    final bill = draft.bill;
+    final server = ref.watch(backendProvider) != null;
+    final quoted = server ? ref.watch(quoteProvider) : null;
+    final quote = quoted == null || quoted.isLoading || quoted.hasError
+        ? null
+        : quoted.value;
+    // Only the server's price is shown or paid when there is a server.
+    final bill = server ? quote?.bill : draft.bill;
     final clock = now ?? DateTime.now();
 
     return PremiumScope(
@@ -54,25 +63,51 @@ class CheckoutScreen extends ConsumerWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                   children: [
-                    _ServiceCard(draft: draft, now: clock),
+                    _ServiceCard(draft: draft, now: clock, bill: bill),
                     const SizedBox(height: 14),
-                    _BillCard(draft: draft, bill: bill),
+                    if (bill != null)
+                      _BillCard(draft: draft, bill: bill)
+                    else
+                      _PriceWaiting(
+                        error: quoted?.error,
+                        needsAddress: address.id.isEmpty,
+                        needsLocation:
+                            server &&
+                            address.id.isNotEmpty &&
+                            address.latitude == null,
+                        onAddLocation: () =>
+                            showAddressForm(context, existing: address),
+                        onRetry: () => ref.invalidate(quoteProvider),
+                      ),
+                    if (server) ...[
+                      const SizedBox(height: 14),
+                      CouponCard(applied: quote?.couponCode),
+                    ],
                     const SizedBox(height: 14),
-                    _PolicyCard(draft: draft),
+                    _PolicyCard(
+                      draft: draft,
+                      rules: quote?.rules ?? const BookingRules(),
+                    ),
                     const SizedBox(height: 22),
                     const _TrustLine(),
                   ],
                 ),
               ),
               _PayBar(
-                total: bill.total,
+                total: bill?.total,
                 method: method,
-                onChangeMethod: () => context.push(Routes.payment),
+                onChangeMethod: () {
+                  ref.read(agreedTotalProvider.notifier).set(bill?.total);
+                  context.push(Routes.payment);
+                },
                 onPay: () {
                   // A visit needs somewhere to go.
                   if (address.id.isEmpty) {
                     showSavedAddressesSheet(context);
-                  } else {
+                  } else if (bill != null) {
+                    ref
+                        .read(agreedTotalProvider.notifier)
+                        .set(server ? bill.total : null);
                     context.push(Routes.paymentStatus);
                   }
                 },
@@ -85,11 +120,73 @@ class CheckoutScreen extends ConsumerWidget {
   }
 }
 
+/// Stands in for the bill until the server has priced the visit.
+class _PriceWaiting extends StatelessWidget {
+  const _PriceWaiting({
+    required this.error,
+    required this.needsAddress,
+    required this.needsLocation,
+    required this.onAddLocation,
+    required this.onRetry,
+  });
+
+  final Object? error;
+  final bool needsAddress;
+
+  /// The address has no location, so the server cannot check the service area
+  /// or price it. Nothing is guessed: the customer adds the real one.
+  final bool needsLocation;
+  final VoidCallback onAddLocation;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final failure = error;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Bill summary',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            needsAddress
+                ? 'Add an address to see your price.'
+                : needsLocation
+                ? 'Add the location of this address so we can check that we serve '
+                      'it and work out your price.'
+                : failure is AppException
+                ? failure.message
+                : failure != null
+                ? 'We could not get the price.'
+                : 'Getting your price…',
+            style: const TextStyle(fontSize: 13.5, color: AppInk.muted),
+          ),
+          if (needsLocation)
+            TextButton(
+              onPressed: onAddLocation,
+              child: const Text('Add location'),
+            )
+          else if (failure != null)
+            TextButton(onPressed: onRetry, child: const Text('Try again')),
+        ],
+      ),
+    );
+  }
+}
+
 class _ServiceCard extends StatelessWidget {
-  const _ServiceCard({required this.draft, required this.now});
+  const _ServiceCard({
+    required this.draft,
+    required this.now,
+    required this.bill,
+  });
 
   final BookingDraft draft;
   final DateTime now;
+  final Bill? bill;
 
   @override
   Widget build(BuildContext context) {
@@ -159,14 +256,14 @@ class _ServiceCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                rupees(draft.price),
+                rupees(bill?.service ?? draft.price),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               Text(
-                rupees(draft.originalPrice),
+                rupees(bill?.original ?? draft.originalPrice),
                 style: const TextStyle(
                   fontSize: 12,
                   color: Color(0xFF7C7C7C),
@@ -263,9 +360,11 @@ class _BillCard extends StatelessWidget {
                 ),
                 line(
                   dotted('Platform fee'),
-                  '₹${Bill.platformFee.toStringAsFixed(2)}',
+                  '₹${bill.platformFee.toStringAsFixed(2)}',
                 ),
                 line(dotted('Taxes'), '₹${bill.tax.toStringAsFixed(2)}'),
+                if (bill.travel > 0)
+                  line(dotted('Travel'), '₹${bill.travel.toStringAsFixed(2)}'),
                 const Divider(height: 8, color: AppInk.hairline),
                 const SizedBox(height: 10),
                 Row(
@@ -326,9 +425,10 @@ class _BillCard extends StatelessWidget {
 }
 
 class _PolicyCard extends StatefulWidget {
-  const _PolicyCard({required this.draft});
+  const _PolicyCard({required this.draft, required this.rules});
 
   final BookingDraft draft;
+  final BookingRules rules;
 
   @override
   State<_PolicyCard> createState() => _PolicyCardState();
@@ -340,7 +440,10 @@ class _PolicyCardState extends State<_PolicyCard> {
   @override
   Widget build(BuildContext context) {
     final d = widget.draft;
-    final cutoff = d.start.subtract(const Duration(hours: 2));
+    final rules = widget.rules;
+    final cutoff = d.start.subtract(
+      Duration(minutes: rules.freeCancellationMinutes),
+    );
     final cutoffText =
         '${clockLabel(cutoff)}, ${dayLabel(cutoff, DateTime.now())}';
     return AppCard(
@@ -397,11 +500,13 @@ class _PolicyCardState extends State<_PolicyCard> {
                           title: 'Cancellation',
                           text: d.instant
                               ? 'Cancel for free until an expert is assigned. '
-                                    'After that, cancelling costs ₹49. Once your '
-                                    'expert arrives, the full charge applies.'
+                                    'After that, cancelling costs '
+                                    '${rupees(rules.cancellationFee)}. Once your '
+                                    'expert arrives, ${rules.arrivedText}.'
                               : 'Cancel for free until $cutoffText. After that, '
-                                    'cancelling costs ₹49. Once your expert arrives, '
-                                    'the full charge applies.',
+                                    'cancelling costs '
+                                    '${rupees(rules.cancellationFee)}. Once your '
+                                    'expert arrives, ${rules.arrivedText}.',
                         ),
                         const Divider(height: 22, color: AppInk.hairline),
                         _PolicyItem(
@@ -409,6 +514,8 @@ class _PolicyCardState extends State<_PolicyCard> {
                           title: 'Reschedule',
                           text: d.instant
                               ? 'Instant bookings cannot be rescheduled.'
+                              : rules.rescheduleLimit == 0
+                              ? 'This booking cannot be rescheduled.'
                               : 'Reschedule for free until $cutoffText. '
                                     'It is not available after that.',
                         ),
@@ -494,7 +601,11 @@ class _TrustLine extends StatelessWidget {
     return Row(
       children: [
         item(Icons.verified_user_outlined, 'ID-verified\nhelpers'),
-        item(Icons.shield_outlined, 'Insured\nvisits'),
+        Consumer(
+          builder: (context, ref, _) => ref.watch(demoContentProvider)
+              ? item(Icons.shield_outlined, 'Insured\nvisits')
+              : item(Icons.sos_outlined, 'SOS and\ncheck-ins'),
+        ),
         item(Icons.event_repeat_outlined, 'Free\nreschedule'),
       ],
     );
@@ -509,7 +620,8 @@ class _PayBar extends StatelessWidget {
     required this.onPay,
   });
 
-  final double total;
+  /// Null while the price is not known; paying waits for it.
+  final double? total;
   final PaymentMethod method;
   final VoidCallback onChangeMethod;
   final VoidCallback onPay;
@@ -593,7 +705,7 @@ class _PayBar extends StatelessWidget {
               child: Row(
                 children: [
                   Text(
-                    '₹${total.toStringAsFixed(2)}',
+                    total == null ? '₹ —' : '₹${total!.toStringAsFixed(2)}',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,

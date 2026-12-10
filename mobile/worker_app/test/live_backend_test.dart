@@ -151,6 +151,8 @@ void main() {
         'label': 'Home',
         'line1': '12 Lake View',
         'line2': 'Koramangala, Bengaluru',
+        'latitude': 19.033,
+        'longitude': 73.0297,
       });
       final topUp = await customer.post('/wallet/topups', {
         'amount': 600,
@@ -228,7 +230,7 @@ void main() {
       await admin.post('/admin/experts/${tokens.userId}/earnings', {
         'type': 'INCENTIVE',
         'amount': 2000,
-      });
+      }, Backend.newKey());
       await earnings.refresh();
       expect(read(earningsProvider).earlyLimit, greaterThanOrEqualTo(500));
       await earnings.requestEarly(500);

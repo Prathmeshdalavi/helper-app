@@ -98,7 +98,11 @@ class _PaymentOptionsScreenState extends ConsumerState<PaymentOptionsScreen> {
   Widget build(BuildContext context) {
     final draft = ref.watch(draftProvider);
     final method = ref.watch(paymentMethodProvider);
-    final total = widget.topUp?.toDouble() ?? draft?.bill.total ?? 0;
+    final total =
+        widget.topUp?.toDouble() ??
+        ref.watch(agreedTotalProvider) ??
+        draft?.bill.total ??
+        0;
     final wallet = ref.watch(walletProvider);
 
     return PremiumScope(

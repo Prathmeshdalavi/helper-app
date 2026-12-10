@@ -175,6 +175,8 @@ public class SettingCatalog {
 	public final Setting<Boolean> strictOnboarding;
 	public final Setting<List<String>> highRiskServices;
 	public final Setting<Boolean> completionCodeRequired;
+	public final Setting<Boolean> extensionApprovalRequired;
+	public final Setting<Integer> sosAcknowledgeMinutes;
 	public final Setting<Integer> overdueAfterMinutes;
 	public final Setting<Integer> reminderBeforeMinutes;
 	public final Setting<Boolean> requireCoordinates;
@@ -194,6 +196,8 @@ public class SettingCatalog {
 	public final Setting<String> termsVersion;
 	public final Setting<String> privacyVersion;
 	public final Setting<String> featureFlags;
+	public final Setting<Boolean> maintenanceMode;
+	public final Setting<Integer> checkInIntervalMinutes;
 
 	public SettingCatalog(PlatformProperties platform, RulesProperties rules, VisitProperties visit) {
 		PlatformProperties.Booking b = platform.booking();
@@ -358,12 +362,17 @@ public class SettingCatalog {
 		number("offers.customer-referral-reward-paise", 0, 0, MAX_PAISE).storedOnly().sensitive();
 
 		completionCodeRequired = flag("visit.completion-code-required", false).sensitive()
-				.appImpact("The worker app never sends a completion code");
+				.appImpact("The worker app must ask the customer for the completion code");
+		extensionApprovalRequired = flag("visit.extension-approval-required", false).sensitive()
+				.appImpact("Apps older than Step 8 cannot ask for or answer an approval");
+		sosAcknowledgeMinutes = number("safety.sos-acknowledge-minutes", 5, 1, 120).sensitive()
+				.partial("An alert not acknowledged in this time is marked overdue on the dashboard; no message is sent");
 		overdueAfterMinutes = number("safety.overdue-after-minutes", (int) visit.overdueAfter().toMinutes(), 5, 120)
 				.sensitive().partial("Alerts are recorded; message delivery is simulated");
-		number("safety.check-in-interval-minutes", 60, 15, 240).storedOnly().sensitive();
+		checkInIntervalMinutes = number("safety.check-in-interval-minutes", 60, 15, 240).sensitive()
+				.partial("The Worker App asks only when the feature flag safety-check-prompts=on; nothing is sent while the app is closed");
 		emergencyContact = text("safety.emergency-contact", 80).sensitive()
-				.partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+				.partial("Both apps show it on the emergency contacts screen; nothing dials it automatically");
 		ratingReviewTenths = number("safety.rating-review-threshold-tenths", 35, 10, 50)
 				.partial("Experts below it are counted on the dashboard; nothing happens automatically");
 		escalationHours = number("safety.escalation-hours", 24, 1, 240)
@@ -376,15 +385,18 @@ public class SettingCatalog {
 		documentExpiryReminderDays = number("notifications.document-expiry-reminder-days", 30, 1, 90)
 				.partial("Documents expiring in this time are counted on the dashboard; no reminder is sent; nothing happens automatically");
 
-		requireCoordinates = flag("zones.require-coordinates", false).sensitive()
-				.appImpact("The address form sends no coordinates, so every app booking would be refused");
+		requireCoordinates = flag("zones.require-coordinates", true).sensitive()
+				.appImpact("Off lets an address without a location skip the service area, local prices and travel charges");
+		maintenanceMode = flag("app.maintenance-mode", false).sensitive()
+				.appImpact("Both apps show a maintenance screen; live visits and SOS keep working");
 		registrationEnabled = flag("app.registration-enabled", true).sensitive();
-		minCustomerVersion = text("app.min-customer-version", 20).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
-		minWorkerVersion = text("app.min-worker-version", 20).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
-		updateMandatory = flag("app.update-mandatory", false).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
-		termsVersion = text("app.terms-version", 20).sensitive().partial("Served by GET /api/v1/app/config; the apps do not read it yet");
-		privacyVersion = text("app.privacy-version", 20).sensitive().partial("Served by GET /api/v1/app/config; the apps do not read it yet");
-		featureFlags = text("app.feature-flags", 500).partial("Served by GET /api/v1/app/config; the apps do not read it yet");
+		minCustomerVersion = text("app.min-customer-version", 20).partial("Both apps block themselves below this version when the update is mandatory; the backend does not refuse old versions");
+		minWorkerVersion = text("app.min-worker-version", 20).partial("Both apps block themselves below this version when the update is mandatory; the backend does not refuse old versions");
+		updateMandatory = flag("app.update-mandatory", false).partial("Both apps block themselves below this version when the update is mandatory; the backend does not refuse old versions");
+		termsVersion = text("app.terms-version", 20).sensitive().partial("Both apps ask for acceptance of a new version; the legal text itself is not served");
+		privacyVersion = text("app.privacy-version", 20).sensitive().partial("Both apps ask for acceptance of a new version; the legal text itself is not served");
+		featureFlags = text("app.feature-flags", 500).partial(
+				"name=on or name=off, comma separated. Known names: chat, visit-sharing (on unless off), safety-check-prompts (off unless on)");
 	}
 
 	public Collection<Setting<?>> all() {
@@ -397,6 +409,19 @@ public class SettingCatalog {
 			throw new IllegalArgumentException("Unknown setting: " + key);
 		}
 		return found;
+	}
+
+	/** One switch out of the {@code name=on,name=off} list; anything not listed keeps its default. */
+	public boolean featureOn(ConfigSnapshot config, String name, boolean fallback) {
+		for (String part : list(config.get(featureFlags))) {
+			if (part.equals(name + "=on")) {
+				return true;
+			}
+			if (part.equals(name + "=off")) {
+				return false;
+			}
+		}
+		return fallback;
 	}
 
 	/** The stored text form of a value, as the parsers read it. */

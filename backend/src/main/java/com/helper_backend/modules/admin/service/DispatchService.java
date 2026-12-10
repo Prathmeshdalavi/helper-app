@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,7 @@ import com.helper_backend.modules.helper.service.ExpertService;
 import com.helper_backend.modules.configuration.ConfigSnapshot;
 import com.helper_backend.modules.configuration.ConfigurationService;
 import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.notification.NotificationService;
 import com.helper_backend.modules.pricing.PricingService;
 import com.helper_backend.modules.onboarding.OnboardingService;
 
@@ -40,10 +42,12 @@ public class DispatchService {
 	private final SettingCatalog settings;
 	private final Clock clock;
 	private final OnboardingService onboarding;
+	private final NotificationService notifications;
 
 	public DispatchService(Db db, Audit audit, BookingLog bookingLog, ExpertService experts, Providers.Maps maps,
 			PricingService pricing, Clock clock, OnboardingService onboarding, ConfigurationService configuration,
-			SettingCatalog settings) {
+			SettingCatalog settings, NotificationService notifications) {
+		this.notifications = notifications;
 		this.configuration = configuration;
 		this.settings = settings;
 		this.onboarding = onboarding;
@@ -117,6 +121,43 @@ public class DispatchService {
 					/ 1000.0);
 			return out;
 		}).sorted(Comparator.comparingDouble((Map<String, Object> m) -> (double) m.get("score")).reversed()).toList();
+	}
+
+	/**
+	 * Takes a visit that has not started away from its expert and gives it to another, or back to the
+	 * queue when no expert is named. The price and the booking's terms do not change.
+	 */
+	public void reassign(UUID admin, UUID bookingId, UUID expert, String reason) {
+		Db.Row b = db.require("Booking", "SELECT * FROM bookings WHERE id = ? FOR UPDATE", bookingId);
+		UUID previous = b.uuid("expert_id");
+		if (!"ASSIGNED".equals(b.str("status")) && !"ARRIVED".equals(b.str("status"))) {
+			throw new ApiException(ErrorCode.INVALID_STATE,
+					"Only an assigned visit that has not started can be reassigned");
+		}
+		if (expert != null && candidates(bookingId).stream().noneMatch(c -> expert.equals(c.get("expertId")))) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "That expert is not available");
+		}
+		// The offer row keeps dispatch from sending this visit to the same expert again.
+		db.update("INSERT INTO job_offers (booking_id, expert_id, status, pay_paise, expires_at) "
+				+ "VALUES (?, ?, 'WITHDRAWN', 0, now()) "
+				+ "ON CONFLICT (booking_id, expert_id) DO UPDATE SET status = 'WITHDRAWN'", bookingId, previous);
+		Integer pay = null;
+		if (expert != null) {
+			experts.require(expert, true);
+			db.update("UPDATE job_offers SET status = 'WITHDRAWN' WHERE (booking_id = ? OR expert_id = ?) "
+					+ "AND status = 'PENDING'", bookingId, expert);
+			pay = pricing.workerPay(b, expert, experts.level(expert), false);
+		}
+		String status = expert == null ? "CONFIRMED" : "ASSIGNED";
+		// A new start code, so the expert taken off the visit cannot start it.
+		db.update("UPDATE bookings SET status = ?, expert_id = ?, expert_pay_paise = ?, "
+				+ "assigned_at = CASE WHEN ?::boolean THEN now() END, arrived_at = NULL, before_photo_id = NULL, "
+				+ "preferred_expert_id = NULL, check_in_code = ?, updated_at = now() WHERE id = ?", status, expert, pay,
+				expert != null, String.format("%04d", ThreadLocalRandom.current().nextInt(10_000)), bookingId);
+		bookingLog.status(bookingId, status, admin);
+		notifications.event(previous, "JOB_REMOVED", b.str("service_title"), bookingId, String.valueOf(clock.millis()));
+		audit.record(admin, "JOB_REASSIGNED", "booking", bookingId,
+				previous + " -> " + (expert == null ? "queue" : expert) + ": " + reason);
 	}
 
 	public void assign(UUID admin, UUID bookingId, UUID expert) {

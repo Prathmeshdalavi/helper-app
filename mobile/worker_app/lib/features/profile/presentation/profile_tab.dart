@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/network/backend.dart';
 import '../../../core/utils/clock.dart';
 import '../../../shared/widgets/art.dart';
 import '../../../shared/widgets/ui.dart';
@@ -20,6 +21,8 @@ import '../../shifts/data/shift_store.dart';
 import '../../benefits/data/nominee_store.dart';
 import '../../shop/data/shop_store.dart';
 import '../../support/data/training_store.dart';
+import 'account_screens.dart';
+import 'privacy_screens.dart';
 
 class ProfileTab extends ConsumerWidget {
   const ProfileTab({super.key});
@@ -269,11 +272,13 @@ class ProfileTab extends ConsumerWidget {
                     AppRow(
                       icon: Icons.group_add_rounded,
                       title: 'Refer a friend',
-                      trailing: const Pill(
-                        'Earn more',
-                        color: AppColors.success,
-                        fill: AppColors.successSoft,
-                      ),
+                      trailing: ref.watch(backendProvider) == null
+                          ? const Pill(
+                              'Earn more',
+                              color: AppColors.success,
+                              fill: AppColors.successSoft,
+                            )
+                          : null,
                       onTap: () => ref
                           .read(homeTabProvider.notifier)
                           .show(HomeTabId.refer),
@@ -292,6 +297,62 @@ class ProfileTab extends ConsumerWidget {
                     row(Icons.toll_rounded, 'My coins', Routes.coins),
                   ],
                 ),
+                if (ref.watch(backendProvider) != null) ...[
+                  const SectionTitle('Work and safety'),
+                  MenuCard(
+                    children: [
+                      for (final (icon, title, screen) in const [
+                        (
+                          Icons.verified_user_rounded,
+                          'Verification status',
+                          VerificationScreen(),
+                        ),
+                        (
+                          Icons.history_rounded,
+                          'Past jobs',
+                          JobHistoryScreen(),
+                        ),
+                        (
+                          Icons.notifications_rounded,
+                          'Notifications',
+                          NotificationsScreen(),
+                        ),
+                        (
+                          Icons.contact_phone_rounded,
+                          'Emergency contacts',
+                          EmergencyContactsScreen(),
+                        ),
+                      ])
+                        AppRow(
+                          icon: icon,
+                          title: title,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => screen),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SectionTitle('Privacy and safety'),
+                  MenuCard(
+                    children: [
+                      AppRow(
+                        icon: Icons.block_outlined,
+                        title: 'Blocked customers',
+                        onTap: () => showBlockedCustomers(context),
+                      ),
+                      AppRow(
+                        icon: Icons.fact_check_outlined,
+                        title: 'Your agreements',
+                        onTap: () => showAgreements(context),
+                      ),
+                      AppRow(
+                        icon: Icons.privacy_tip_outlined,
+                        title: 'Your data',
+                        onTap: () => showYourData(context),
+                      ),
+                    ],
+                  ),
+                ],
                 const SectionTitle('Account and settings'),
                 MenuCard(
                   children: [

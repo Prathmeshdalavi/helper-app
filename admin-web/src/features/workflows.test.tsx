@@ -2,9 +2,12 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { Guard } from "@/app/router";
+import { MoveActions } from "@/features/bookings/BookingPage";
+import { EmergencyContacts } from "@/features/safety/SafetyPage";
 import { RecordTable } from "@/components/RecordTable";
 import { WorkerMoney } from "@/features/helpers/WorkerForms";
 import { PayoutActions } from "@/features/payments/FinancePage";
+import { OffersPage } from "@/features/offers/OffersPage";
 import { PricingPage } from "@/features/pricing/PricingPage";
 import { VersionActions } from "@/features/settings/VersionActions";
 import { readable } from "@/features/settings/api";
@@ -193,5 +196,63 @@ describe("pricing configuration", () => {
     expect(boundaryProblem('{"type":"Polygon","coordinates":[]}')).toBeNull();
     expect(boundaryProblem('{"type":"Point","coordinates":[1,2]}')).toMatch(/Polygon/);
     expect(boundaryProblem("{nope")).toMatch(/JSON/);
+  });
+});
+
+describe("emergency contacts", () => {
+  it("are fetched only when asked for", async () => {
+    signedInAs("SUPPORT", ["safety:write"]);
+    server = fakeServer(() => ({
+      data: {
+        subject: "expert",
+        name: "Asha",
+        phone: "+919800000001",
+        contacts: [{ id: "c1", name: "Ravi", phone: "+919800000002", relation: "Brother" }],
+      },
+    }));
+    renderApp(<EmergencyContacts eventId="e1" />);
+    expect(server.calls).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Emergency contacts" }));
+    expect(await screen.findByText("Ravi")).toBeInTheDocument();
+    expect(server.calls[0]).toMatchObject({ method: "GET", url: "/admin/safety-events/e1/emergency-contacts" });
+  });
+});
+
+describe("moving a booking", () => {
+  it("offers only what the booking status allows", () => {
+    signedInAs("OPERATIONS", ["bookings:write"]);
+    renderApp(<MoveActions id="b1" status="ARRIVED" />);
+    expect(screen.getByRole("button", { name: "Reassign worker" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reschedule" })).not.toBeInTheDocument();
+  });
+});
+
+describe("coupons shown in the customer app", () => {
+  const coupon = {
+    code: "SPRING", percent: 10, flat: null, maxDiscount: 50, minService: 0, firstBookingOnly: false,
+    perUserLimit: 1, totalLimit: null, endsAt: null, active: true, advertised: false,
+  };
+  const catalogue = {
+    coupons: { columns: ["code", "active", "advertised"], filters: [], searchable: false, dateFilter: false, defaultSort: "code" },
+  };
+
+  it("is off for a coupon until it is chosen, and the choice is sent", async () => {
+    signedInAs("OPERATIONS", ["coupons:read", "coupons:write"]);
+    server = fakeServer((call) => ({
+      data:
+        call.method === "PUT" ? null
+        : call.url === "/admin/records" ? catalogue
+        : { items: [coupon], page: 0, size: 20, total: 1, totalPages: 1 },
+    }));
+    renderApp(<OffersPage />);
+    expect(await screen.findByText("SPRING")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const box = await screen.findByLabelText("Show in the Customer App");
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" }).at(-1)!);
+    await waitFor(() => expect(server.calls.some((c) => c.method === "PUT")).toBe(true));
+    const put = server.calls.find((c) => c.method === "PUT")!;
+    expect(put).toMatchObject({ url: "/admin/coupons", body: { code: "SPRING", advertised: true, active: true } });
   });
 });

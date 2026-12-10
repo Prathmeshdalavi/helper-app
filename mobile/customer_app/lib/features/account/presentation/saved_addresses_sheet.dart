@@ -2,11 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/location/location_service.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../booking/domain/booking.dart';
 import '../../home/presentation/widgets/common.dart';
 import '../../../shared/widgets/guard.dart';
 import '../data/address_store.dart';
+import 'address_location.dart';
 
 /// Lists saved addresses; tap one to use it, or add a new one.
 Future<void> showSavedAddressesSheet(BuildContext context) =>
@@ -231,6 +234,40 @@ class _AddressFormState extends ConsumerState<_AddressForm> {
   late final _line1 = TextEditingController(text: widget.existing?.line1);
   late final _line2 = TextEditingController(text: widget.existing?.line2);
 
+  late GeoPoint? _saved = _pinOf(widget.existing);
+  GeoPoint? _taken;
+  bool _locating = false;
+  String? _locationError;
+
+  static GeoPoint? _pinOf(Address? a) {
+    final latitude = a?.latitude;
+    final longitude = a?.longitude;
+    if (latitude == null || longitude == null) return null;
+    return (latitude: latitude, longitude: longitude);
+  }
+
+  /// A saved location belongs to the saved area. Typing another area drops it,
+  /// so a moved address is not priced and served as the old one.
+  bool get _areaChanged =>
+      _saved != null && _line2.text.trim() != widget.existing!.line2.trim();
+
+  GeoPoint? get _pin => _taken ?? (_areaChanged ? null : _saved);
+
+  Future<void> _locate() async {
+    setState(() {
+      _locating = true;
+      _locationError = null;
+    });
+    try {
+      final at = await ref.read(currentLocationProvider)();
+      if (mounted) setState(() => _taken = at);
+    } on AppException catch (e) {
+      if (mounted) setState(() => _locationError = e.message);
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
   @override
   void dispose() {
     _line1.dispose();
@@ -254,6 +291,7 @@ class _AddressFormState extends ConsumerState<_AddressForm> {
           label: _label,
           line1: _line1.text.trim(),
           line2: _line2.text.trim(),
+          at: _pin,
         );
       }
       return store.update(
@@ -262,6 +300,8 @@ class _AddressFormState extends ConsumerState<_AddressForm> {
           label: _label,
           line1: _line1.text.trim(),
           line2: _line2.text.trim(),
+          latitude: _pin?.latitude,
+          longitude: _pin?.longitude,
         ),
       );
     });
@@ -333,10 +373,22 @@ class _AddressFormState extends ConsumerState<_AddressForm> {
             label: 'Area, city and pincode',
             onChanged: () => setState(() {}),
           ),
+          const SizedBox(height: 12),
+          AddressLocation(
+            pin: _pin,
+            locating: _locating,
+            error: _locationError,
+            dropped: _taken == null && _areaChanged,
+            onUse: _locate,
+            onRemove: () => setState(() {
+              _taken = null;
+              _saved = null;
+            }),
+          ),
           const SizedBox(height: 20),
           PrimaryButton(
             label: widget.existing == null ? 'Save address' : 'Update',
-            onPressed: _valid ? _save : null,
+            onPressed: _valid && !_locating ? _save : null,
           ),
         ],
       ),

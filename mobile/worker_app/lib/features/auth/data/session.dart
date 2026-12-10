@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -91,7 +93,10 @@ class SessionNotifier extends Notifier<Session> {
 
   Future<void> reload() async {
     final backend = _backend;
-    if (backend != null) apply(await backend.get('/experts/me'));
+    if (backend == null) return;
+    final json = await backend.get('/experts/me');
+    apply(json);
+    await backend.saveProfile(jsonEncode(json));
   }
 
   /// Reopens a stored session. True when the expert is signed in.
@@ -102,6 +107,15 @@ class SessionNotifier extends Notifier<Session> {
       await reload();
       return true;
     } on AppException catch (e) {
+      // Without a connection (or while the server is down) the expert is still
+      // signed in: reopen the app as it was left and refresh when it is back.
+      if (e.code == 'NETWORK_ERROR' || e.code == 'INTERNAL_ERROR') {
+        final cached = await backend.readProfile();
+        if (cached != null) {
+          apply(jsonDecode(cached));
+          return true;
+        }
+      }
       ref.read(loadErrorProvider.notifier).report(e);
       return false;
     }

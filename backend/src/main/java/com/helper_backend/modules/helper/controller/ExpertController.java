@@ -159,6 +159,12 @@ public class ExpertController {
 		return ApiResponse.ok(jobs.complete(CurrentUser.id(jwt), id, req == null ? null : req.checkOutCode()));
 	}
 
+	@PostMapping("/me/jobs/{id}/extension")
+	public ApiResponse<Map<String, Object>> extension(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@Valid @RequestBody ExpertRequests.ExtensionAnswer req) {
+		return ApiResponse.ok(jobs.answerExtension(CurrentUser.id(jwt), id, req.approve()));
+	}
+
 	@PostMapping("/me/jobs/{id}/customer-rating")
 	public ApiResponse<Void> rateCustomer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
 			@Valid @RequestBody ExpertRequests.Stars req) {

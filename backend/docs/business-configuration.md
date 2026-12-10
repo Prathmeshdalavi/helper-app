@@ -99,14 +99,16 @@ again (restart) so that the indexes are created.
 - Verified locally: the Java path only (no PostGIS on the development machine).
 - The PostGIS query and indexes run in the CI job with PostGIS, not locally.
 - Existing zone circles are `PROVISIONAL`, not approved boundaries.
-- Addresses without coordinates are still accepted (`zones.require-coordinates` is false).
+- Addresses without coordinates are refused for a quote or booking (`zones.require-coordinates` ships on since the
+  Step 8 completion). The Customer App has no map yet, so a customer adds the phone's position once, at the address.
 
 ## Limits of this version
 
 - `FUTURE` settings are validated and versioned but no code reads them yet.
 - No setting exists, because the behaviour is not built, for: automatic reassignment, automatic payouts,
-  worker approval of extensions, configurable complaint categories, a UPI on/off switch, and a full
-  maintenance mode (`app.new-bookings-enabled` stops new bookings only).
+  configurable complaint categories, a UPI on/off switch, and a full
+  maintenance screen with a message the operator writes (`app.maintenance-mode` pauses new bookings, sign-ups and
+  going online; the apps show a fixed message).
 - Worker level changes worker pay, not the customer price.
 - A service-specific worker qualification exists only as `worker.high-risk-services`.
 - Coupons and zones are still managed in their own tables and are not versioned.
@@ -116,9 +118,8 @@ again (restart) so that the indexes are created.
 
 ## Settings
 
-149 settings: 73 FULL, 70 PARTIAL, 6 FUTURE.
-`bp` is basis points, `paise` is 1/100 of a rupee, and `-1` means "not decided". Besides the settings below
-there are 36 message templates (PARTIAL: delivery is simulated), `notifications.template.<type>.<language>`,
+116 settings: 73 FULL, 38 PARTIAL, 5 FUTURE. 115 are in the table below and 39 are message templates.
+`bp` is basis points, `paise` is 1/100 of a rupee, and `-1` means "not decided". The message templates are PARTIAL (delivery is simulated), `notifications.template.<type>.<language>`,
 all checked by `everyMessageTemplateIsTheTextThatIsSent`.
 
 **Proved by** names the test that changes the setting and sees the behaviour change: `A` is
@@ -170,7 +171,7 @@ an app screen or a real provider exists. What each `FUTURE` setting waits for is
 | `booking.last-slot-minute` | 1230 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
 | `booking.bookable-days` | 7 | global |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
 | `booking.same-day-lead-minutes` | 60 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
-| `booking.enforce-operating-hours` | true | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
+| `booking.enforce-operating-hours` | false | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
 | `booking.opens-at-hour` | 6 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
 | `booking.closes-at-hour` | 22 | global, city, zone |  | FULL |  | A: scheduleSettingsChangeTheSlotsOffered |
 | `booking.max-extra-minutes` | 240 | global, city, zone, category, service |  | FULL |  | B: extensionLimitCompletionCodeAndComplaintWindowAreEnforced |
@@ -226,19 +227,22 @@ an app screen or a real provider exists. What each `FUTURE` setting waits for is
 | `worker.referral-reward-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
 | `worker.incentive-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
 | `offers.customer-referral-reward-paise` | 0 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
-| `visit.completion-code-required` | false | global | yes | PARTIAL | The worker app never sends a completion code | B: extensionLimitCompletionCodeAndComplaintWindowAreEnforced |
+| `visit.completion-code-required` | false | global | yes | PARTIAL | The worker app must ask the customer for the completion code | B: extensionLimitCompletionCodeAndComplaintWindowAreEnforced |
+| `visit.extension-approval-required` | false | global | yes | PARTIAL | Apps older than Step 8 cannot ask for or answer an approval | B: extraTimeWaitsForTheExpertWhenApprovalIsRequired |
+| `safety.sos-acknowledge-minutes` | 5 | global | yes | PARTIAL | An alert not acknowledged in this time is marked overdue on the dashboard; no message is sent | B: anUnacknowledgedAlertBecomesOverdue |
 | `safety.overdue-after-minutes` | 30 | global | yes | PARTIAL | Alerts are recorded; message delivery is simulated | B: reminderAndOverdueTimesDecideWhenPeopleAreTold |
-| `safety.check-in-interval-minutes` | 60 | global | yes | FUTURE | Stored and versioned; no feature reads it yet | nothing reads it |
-| `safety.emergency-contact` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `safety.check-in-interval-minutes` | 60 | global | yes | PARTIAL | Both apps ask during an open visit, and only when the feature flag safety-check-prompts=on (checked on a phone in Step 8); nothing is asked while the app is closed | B: featureFlagsSwitchOptionalFeaturesOnTheServerToo |
+| `safety.emergency-contact` | (empty) | global | yes | PARTIAL | Both apps show it on the emergency contacts screen; nothing dials it automatically | A: theAppsCanReadPublicSettingsWithoutSigningIn |
 | `safety.rating-review-threshold-tenths` | 35 | global |  | PARTIAL | Experts below it are counted on the dashboard; nothing happens automatically | B: lateArrivalAndLowRatingThresholdsChangeTheDashboard |
 | `safety.escalation-hours` | 24 | global |  | PARTIAL | Older open cases are counted on the dashboard; nothing happens automatically | A: dashboardThresholdsDecideWhatIsCounted |
 | `notifications.reminder-before-minutes` | 30 | global |  | FULL |  | B: reminderAndOverdueTimesDecideWhenPeopleAreTold |
 | `notifications.document-expiry-reminder-days` | 30 | global |  | PARTIAL | Documents expiring in this time are counted on the dashboard; no reminder is sent; nothing happens automatically | A: dashboardThresholdsDecideWhatIsCounted |
-| `zones.require-coordinates` | false | global | yes | PARTIAL | The address form sends no coordinates, so every app booking would be refused | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `zones.require-coordinates` | true | global | yes | PARTIAL | Off lets an address without a location skip the service area, local prices and travel charges | A: switchesStopNewWorkWithoutTouchingTheRest |
+| `app.maintenance-mode` | false | global | yes | PARTIAL | Both apps show a maintenance screen; live visits and SOS keep working | B: maintenanceStopsNewWorkButNotAVisitAlreadyBooked |
 | `app.registration-enabled` | true | global | yes | FULL |  | A: switchesStopNewWorkWithoutTouchingTheRest |
-| `app.min-customer-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
-| `app.min-worker-version` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
-| `app.update-mandatory` | false | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
-| `app.terms-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
-| `app.privacy-version` | (empty) | global | yes | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
-| `app.feature-flags` | (empty) | global |  | PARTIAL | Served by GET /api/v1/app/config; the apps do not read it yet | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.min-customer-version` | (empty) | global |  | PARTIAL | Both apps block themselves below this version when the update is mandatory; the backend does not refuse old versions | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.min-worker-version` | (empty) | global |  | PARTIAL | Both apps block themselves below this version when the update is mandatory; the backend does not refuse old versions | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.update-mandatory` | false | global |  | PARTIAL | Both apps block themselves below this version when the update is mandatory; the backend does not refuse old versions | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.terms-version` | (empty) | global | yes | PARTIAL | Both apps ask for acceptance of a new version; the legal text itself is not served | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.privacy-version` | (empty) | global | yes | PARTIAL | Both apps ask for acceptance of a new version; the legal text itself is not served | A: theAppsCanReadPublicSettingsWithoutSigningIn |
+| `app.feature-flags` | (empty) | global |  | PARTIAL | name=on or name=off, comma separated. Known names: chat, visit-sharing (on unless off), safety-check-prompts (off unless on) | A: theAppsCanReadPublicSettingsWithoutSigningIn |

@@ -17,6 +17,8 @@ import '../data/booking_store.dart';
 import '../domain/booking.dart';
 import '../domain/when.dart';
 import 'booking_sheets.dart';
+import 'visit_actions.dart';
+import 'visit_safety.dart';
 import 'extend_sheet.dart';
 import 'inclusions_sheet.dart';
 import 'instant_map.dart';
@@ -91,6 +93,11 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
 
 // ---------------------------------------------------------------------------
 // Layouts
+
+void _reload(BuildContext context, String id) =>
+    ProviderScope.containerOf(context)
+        .read(bookingStoreProvider.notifier)
+        .reload(id);
 
 void _leave(BuildContext context) =>
     context.canPop() ? context.pop() : context.go(Routes.home);
@@ -171,7 +178,7 @@ class _LiveLayout extends StatelessWidget {
                 onBack: () => _leave(context),
                 trailing: IconButton(
                   tooltip: 'Refresh',
-                  onPressed: () {},
+                  onPressed: () => _reload(context, booking.id),
                   icon: const Icon(Icons.refresh_rounded),
                 ),
               ),
@@ -225,9 +232,14 @@ class _HeroSpec {
           tilt: -0.2,
           icon: Icons.check_rounded,
           title: 'Booking confirmed',
-          subtitle: b.draft.instant
-              ? 'Your expert is on the way'
-              : 'An expert is assigned 15 minutes before your scheduled time',
+          subtitle: switch (b.serverStatus) {
+            'CONFIRMED' => 'We are finding an expert for you',
+            'ASSIGNED' => 'Your expert is assigned',
+            _ =>
+              b.draft.instant
+                  ? 'Your expert is on the way'
+                  : 'An expert is assigned shortly before your scheduled time',
+          },
         );
       case BookingStatus.completed:
         return const _HeroSpec(
@@ -304,7 +316,7 @@ class _BadgeHero extends StatelessWidget {
                     onBack: () => _leave(context),
                     trailing: IconButton(
                       tooltip: 'Refresh',
-                      onPressed: () {},
+                      onPressed: () => _reload(context, booking.id),
                       icon: const Icon(
                         Icons.refresh_rounded,
                         color: Colors.white,
@@ -499,7 +511,7 @@ class _MapHeroState extends State<_MapHero>
                 _RoundIcon(
                   icon: Icons.refresh_rounded,
                   label: 'Refresh',
-                  onTap: () {},
+                  onTap: () => _reload(context, widget.booking.id),
                 ),
               ],
             ),
@@ -586,8 +598,54 @@ class _Body extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final b = booking;
+    final server = ref.watch(backendProvider) != null;
+    final stale = ref.watch(staleBookingsProvider).contains(b.id);
     final children = <Widget>[];
     void gap([double h = 14]) => children.add(SizedBox(height: h));
+
+    if (stale) {
+      children.add(
+        const AppCard(
+          child: Text(
+            'Can’t reach the server. This is the last update we received and '
+            'may be out of date.',
+            style: TextStyle(fontSize: 13, color: premiumRed),
+          ),
+        ),
+      );
+      gap();
+    }
+    if (b.refundAmount != null) {
+      children.add(
+        AppCard(
+          child: Text(
+            'Refund: ${rupees(b.refundAmount!)}'
+            '${(b.chargedFee ?? 0) > 0 ? ' · Fee kept: ${rupees(b.chargedFee!)}' : ''}',
+          ),
+        ),
+      );
+      gap();
+    }
+    final ask = b.extensionRequest;
+    if (ask != null && ask.status != 'USED' && ask.status != 'WITHDRAWN') {
+      children.add(
+        AppCard(
+          onTap: ask.status == 'APPROVED'
+              ? () => showExtendSheet(context, b.id)
+              : null,
+          child: Text(switch (ask.status) {
+            'PENDING' =>
+              'Waiting for your expert to agree to ${ask.minutes} more '
+                  'minutes. Nothing has been charged.',
+            'APPROVED' =>
+              'Your expert agreed to ${ask.minutes} more minutes for '
+                  '${rupees(ask.price)}. Tap to pay.',
+            _ => 'Your expert cannot stay for ${ask.minutes} more minutes.',
+          }),
+        ),
+      );
+      gap();
+    }
 
     switch (b.status) {
       case BookingStatus.confirmed:
@@ -631,6 +689,17 @@ class _Body extends ConsumerWidget {
       gap();
       children.add(_ExpertCard(booking: b));
     }
+    if (ref.watch(backendProvider) != null &&
+        (b.status == BookingStatus.arrived ||
+            b.status == BookingStatus.inProgress ||
+            b.status == BookingStatus.aboutToEnd)) {
+      children.add(
+        SafetyCheckInPrompt(
+          key: const ValueKey('safety-check-in'),
+          bookingId: b.id,
+        ),
+      );
+    }
     gap();
     children.add(_WhenWhereCard(booking: b, now: now));
 
@@ -640,8 +709,10 @@ class _Body extends ConsumerWidget {
     }
     if (b.status == BookingStatus.confirmed ||
         b.status == BookingStatus.arrived) {
-      gap();
-      children.add(_ReferCard(onTap: () => showInviteSheet(context)));
+      if (ref.watch(demoContentProvider)) {
+        gap();
+        children.add(_ReferCard(onTap: () => showInviteSheet(context)));
+      }
     }
     gap();
     children.add(_TrainedCard(onTap: () => showInclusionsSheet(context)));
@@ -668,6 +739,7 @@ class _Body extends ConsumerWidget {
                   : 'View detailed price summary',
               onTap: () => showPaymentDetailsSheet(context, b),
             ),
+            if (server) ...visitActionRows(context, b),
             ListRow(
               icon: Icons.headset_mic_outlined,
               title: 'Contact support',
@@ -1568,12 +1640,14 @@ class _TrainedCard extends StatelessWidget {
                 SizedBox(height: 10),
                 Row(
                   children: [
-                    Text(
-                      "See what's included",
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.lavender,
+                    Flexible(
+                      child: Text(
+                        "See what's included",
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.lavender,
+                        ),
                       ),
                     ),
                     SizedBox(width: 4),

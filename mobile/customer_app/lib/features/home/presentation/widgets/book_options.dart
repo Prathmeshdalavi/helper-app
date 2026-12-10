@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/network/backend.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -144,18 +147,19 @@ class BookOptions extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: AppColors.lavender, width: 1.3),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.bolt_rounded,
                       size: 16,
                       color: AppColors.lavender,
                     ),
-                    SizedBox(width: 2),
+                    const SizedBox(width: 2),
                     Text(
-                      '10 min',
-                      style: TextStyle(
+                      // No arrival time is promised unless a helper is shown.
+                      ref.watch(demoContentProvider) ? '10 min' : 'Now',
+                      style: const TextStyle(
                         color: AppColors.lavender,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,

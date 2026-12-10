@@ -273,6 +273,17 @@ public class JobService {
 		return job(expert, id);
 	}
 
+	/** The expert's answer to a request for extra time. */
+	public Map<String, Object> answerExtension(UUID expert, UUID id, boolean approve) {
+		lockJob(expert, id, "IN_PROGRESS");
+		if (db.update("UPDATE extension_requests SET status = ?, decided_at = now() WHERE booking_id = ? "
+				+ "AND status = 'PENDING'", approve ? "APPROVED" : "DECLINED", id) == 0) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "There is no request waiting for an answer");
+		}
+		audit.record(expert, approve ? "EXTENSION_APPROVED" : "EXTENSION_DECLINED", "booking", id, null);
+		return job(expert, id);
+	}
+
 	public void rateCustomer(UUID expert, UUID id, int stars) {
 		lockJob(expert, id, "COMPLETED");
 		if (db.update("INSERT INTO customer_ratings (booking_id, stars) VALUES (?, ?) ON CONFLICT DO NOTHING", id,
@@ -359,6 +370,12 @@ public class JobService {
 		job.put("afterPhoto", b.uuid("after_photo_id") != null);
 		job.put("startedAt", b.time("started_at"));
 		job.put("completedAt", b.time("completed_at"));
+		job.put("extraMinutes", b.num("extra_minutes"));
+		job.put("completionCodeRequired", pricing.terms(b).policy().completionCodeRequired());
+		job.put("extensionRequest", !"IN_PROGRESS".equals(status) ? null
+				: db.find("SELECT status, minutes FROM extension_requests WHERE booking_id = ? "
+						+ "ORDER BY created_at DESC LIMIT 1", b.uuid("id"))
+						.map(r -> Map.of("status", r.str("status"), "minutes", r.num("minutes"))).orElse(null));
 		return job;
 	}
 

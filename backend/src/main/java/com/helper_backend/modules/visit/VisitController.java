@@ -41,8 +41,8 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
- * Tips, rescheduling, no-shows, receipts, sharing, check-ins, onboarding and preferences. The apps
- * have no screens for these yet. Customer and expert paths are role-limited in SecurityRules.
+ * Tips, rescheduling, no-shows, receipts, sharing, check-ins, onboarding and preferences. Customer
+ * and expert paths are role-limited in SecurityRules.
  */
 @RestController
 @RequestMapping("/api/v1")

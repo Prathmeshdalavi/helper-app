@@ -1,6 +1,9 @@
 import '../../../services/data/catalog.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/network/backend.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -371,7 +374,11 @@ class TrustRow extends StatelessWidget {
               children: [
                 item(Icons.verified_user_outlined, 'ID-verified\nhelpers'),
                 item(Icons.fact_check_outlined, 'Background\nchecked'),
-                item(Icons.shield_outlined, 'Insured\nvisits'),
+                Consumer(
+                  builder: (context, ref, _) => ref.watch(demoContentProvider)
+                      ? item(Icons.shield_outlined, 'Insured\nvisits')
+                      : item(Icons.sos_outlined, 'SOS and\ncheck-ins'),
+                ),
               ],
             ),
           ],

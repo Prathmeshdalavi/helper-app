@@ -32,8 +32,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * Notifications, safety, chat and serviceability for any signed-in user. No app screen calls these
- * yet. Every action is on the caller's own data or a booking the caller is part of.
+ * Notifications, safety, chat and serviceability for any signed-in user. Every action is on the caller's own data or a booking the caller is part of.
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -125,6 +124,22 @@ public class PlatformFeatureController {
 			@Valid @RequestBody Block req) {
 		safety.block(CurrentUser.id(jwt), id, req.reason());
 		return ApiResponse.ok(null);
+	}
+
+	@GetMapping("/safety/blocks")
+	public ApiResponse<List<Map<String, Object>>> blocks(@AuthenticationPrincipal Jwt jwt) {
+		return ApiResponse.ok(safety.blocks(CurrentUser.id(jwt)));
+	}
+
+	@DeleteMapping("/safety/blocks/{userId}")
+	public ApiResponse<Void> unblock(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID userId) {
+		safety.unblock(CurrentUser.id(jwt), userId);
+		return ApiResponse.ok(null);
+	}
+
+	@GetMapping("/safety/consents")
+	public ApiResponse<List<Map<String, Object>>> consents(@AuthenticationPrincipal Jwt jwt) {
+		return ApiResponse.ok(safety.consents(CurrentUser.id(jwt)));
 	}
 
 	@PostMapping("/safety/bookings/{id}/complaints")

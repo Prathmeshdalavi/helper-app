@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -252,8 +253,12 @@ class ConfigurationAuditIntegrationTest extends IntegrationTestSupport {
 			money("/bookings", customer, instant).fails(409, "SLOT_UNAVAILABLE");
 			removeOverrides();
 		}
-		set("zones.require-coordinates", "true");
-		assertThat(money("/bookings", customer, instant).status()).isBetween(400, 499);
+		// Required unless an administrator turns it off, for the quote as much as for the booking.
+		Login unlocated = customerWithoutLocation();
+		post("/bookings/quote", unlocated, instant).fails(409, "SLOT_UNAVAILABLE");
+		money("/bookings", unlocated, instant).fails(409, "SLOT_UNAVAILABLE");
+		set("zones.require-coordinates", "false");
+		money("/bookings", unlocated, instant).ok();
 		removeOverrides();
 		set("payments.wallet-top-up-enabled", "false");
 		money("/wallet/topups", customer, "{\"amount\":100,\"payment\":{\"method\":\"UPI\",\"upiApp\":\"gpay\"}}")
@@ -298,10 +303,15 @@ class ConfigurationAuditIntegrationTest extends IntegrationTestSupport {
 		set("safety.emergency-contact", "1800-000-000");
 		set("app.feature-flags", "tips,chat");
 		Reply after = get("/app/config", null).ok();
-		assertThat(after.<Map<String, Object>>at("$.data")).containsExactlyInAnyOrderEntriesOf(Map.of(
+		// The whole answer, so that nothing internal can slip into this public one.
+		Map<String, Object> expected = new HashMap<>(Map.of(
 				"minCustomerVersion", "1.4.0", "minWorkerVersion", "1.2.0", "updateMandatory", true,
 				"termsVersion", "2027-01", "privacyVersion", "2027-02", "emergencyContact", "1800-000-000",
-				"featureFlags", "tips,chat"));
+				"featureFlags", "tips,chat", "newBookingsEnabled", true, "registrationEnabled", true,
+				"tips", before.<Map<String, Object>>at("$.data.tips")));
+		expected.put("maintenance", false);
+		expected.put("safetyCheckInMinutes", null);
+		assertThat(after.<Map<String, Object>>at("$.data")).containsExactlyInAnyOrderEntriesOf(expected);
 	}
 
 	@Test

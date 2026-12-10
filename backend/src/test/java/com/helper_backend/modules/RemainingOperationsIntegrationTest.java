@@ -28,7 +28,8 @@ class RemainingOperationsIntegrationTest extends IntegrationTestSupport {
 
 		String address = get("/users/me/addresses", customer).at("$.data[0].id");
 		Reply edited = put("/users/me/addresses/" + address, customer,
-				"{\"label\":\"Office\",\"line1\":\"Tower C\",\"line2\":\"HSR Layout, Bengaluru\"}").ok();
+				"{\"label\":\"Office\",\"line1\":\"Tower C\",\"line2\":\"HSR Layout, Bengaluru\","
+						+ "\"latitude\":19.0330,\"longitude\":73.0297}").ok();
 		assertThat((String) edited.at("$.data[0].label")).isEqualTo("Office");
 
 		topUp(customer, 500);

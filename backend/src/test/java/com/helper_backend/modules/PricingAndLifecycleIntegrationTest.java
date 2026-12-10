@@ -138,6 +138,35 @@ class PricingAndLifecycleIntegrationTest extends IntegrationTestSupport {
 		}
 	}
 
+	@Test
+	void theMoneyBreakdownCountsPaidExtraTimeLikeTheLedger() {
+		quietDispatch();
+		Login admin = admin();
+		Login expert = onlineExpert(admin);
+		Login customer = customer();
+		topUp(customer, 10_000);
+		String booking = instantBooking(customer, expert);
+		payByWallet(customer, booking).ok();
+		Reply offer = get("/experts/me/offers/current", expert).ok();
+		post("/experts/me/offers/" + offer.<String>at("$.data.offerId") + "/accept", expert, null).ok();
+		String job = "/experts/me/jobs/" + booking;
+		String code = get("/bookings/" + booking, customer).at("$.data.checkInOtp");
+		post(job + "/arrive", expert, null).ok();
+		upload(job + "/photos/before", expert, PNG).ok();
+		post(job + "/start", expert, "{\"code\":\"" + code + "\"}").ok();
+		money("/bookings/" + booking + "/extend", customer, "{\"minutes\":15,\"payment\":{\"method\":\"WALLET\"}}").ok();
+		put(job + "/tasks", expert, "{\"doneTasks\":[\"mopping\",\"dusting\",\"surfaces\"]}").ok();
+		upload(job + "/photos/after", expert, PNG).ok();
+		post(job + "/complete", expert, null).ok();
+
+		UUID id = UUID.fromString(booking);
+		assertThat(row("select extra_paise from bookings where id = ?", id)).isPositive();
+		Reply money = get("/admin/bookings/" + booking + "/money", admin).ok();
+		assertThat(money.number("$.data.extraPaise")).isEqualTo(row("select extra_paise from bookings where id = ?", id));
+		assertThat(money.number("$.data.revenue.workerPayPaise")).isEqualTo(ledger(id, "WORKER_PAYABLE"));
+		assertThat(money.number("$.data.revenue.grossPaise")).isEqualTo(ledger(id, "PLATFORM_REVENUE"));
+	}
+
 	private static long paise(Reply preview, String field) {
 		return Math.round(preview.number("$.data.current." + field));
 	}

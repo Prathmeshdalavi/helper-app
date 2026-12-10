@@ -19,6 +19,8 @@ import com.helper_backend.common.audit.Audit;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 import com.helper_backend.common.util.Hashes;
 import com.helper_backend.modules.auth.service.RateLimiter;
 
@@ -38,7 +40,13 @@ public class SharingService {
 	private final Clock clock;
 	private final SecureRandom random = new SecureRandom();
 
-	public SharingService(Db db, Audit audit, RateLimiter limiter, Clock clock) {
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
+	public SharingService(Db db, Audit audit, RateLimiter limiter, Clock clock, ConfigurationService configuration,
+			SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.db = db;
 		this.audit = audit;
 		this.limiter = limiter;
@@ -48,6 +56,9 @@ public class SharingService {
 	/** The token is returned once; only its hash is stored. */
 	public Map<String, Object> share(UUID user, UUID bookingId) {
 		Db.Row b = participant(user, bookingId);
+		if (!settings.featureOn(configuration.current(), "visit-sharing", true)) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "Visit sharing is switched off for now");
+		}
 		if (!"CONFIRMED".equals(b.str("status")) && !LIVE.contains(b.str("status"))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Only an upcoming or live visit can be shared");
 		}

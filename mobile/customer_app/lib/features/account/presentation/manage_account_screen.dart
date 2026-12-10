@@ -6,7 +6,9 @@ import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../auth/data/session.dart';
+import '../../../core/network/backend.dart';
 import '../../home/presentation/widgets/common.dart';
+import 'privacy_screens.dart';
 
 /// Log out and the policies.
 class ManageAccountScreen extends ConsumerWidget {
@@ -36,6 +38,33 @@ class ManageAccountScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 24),
+                    if (ref.watch(backendProvider) != null) ...[
+                      const _Heading('Safety & privacy'),
+                      AppCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          children: [
+                            ListRow(
+                              icon: Icons.block_outlined,
+                              title: 'Blocked experts',
+                              onTap: () => showBlockedExperts(context),
+                            ),
+                            ListRow(
+                              icon: Icons.share_location_outlined,
+                              title: 'Follow a shared visit',
+                              onTap: () => showFollowSharedVisit(context),
+                            ),
+                            ListRow(
+                              icon: Icons.fact_check_outlined,
+                              title: 'Your agreements',
+                              divider: false,
+                              onTap: () => showAgreements(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                     const _Heading('Policies & others'),
                     AppCard(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -60,7 +89,9 @@ class ManageAccountScreen extends ConsumerWidget {
                             icon: Icons.delete_outline_rounded,
                             title: 'Manage data',
                             divider: false,
-                            onTap: () => comingSoon(context, 'Manage data'),
+                            onTap: () => ref.read(backendProvider) == null
+                                ? comingSoon(context, 'Manage data')
+                                : showYourData(context),
                           ),
                         ],
                       ),
@@ -138,13 +169,14 @@ class ManageAccountScreen extends ConsumerWidget {
             SizedBox(height: 16),
             _PolicyPoint(
               'Scheduled bookings',
-              'Cancel or reschedule for free until 2 hours before the start '
-                  'time. After that, cancelling costs ₹49.',
+              'Free cancelling and rescheduling ends a set time before the '
+                  'start. The exact time and any fee are shown before you '
+                  'confirm a booking.',
             ),
             _PolicyPoint(
               'Instant bookings',
-              'Cancel for free until an expert is assigned. After that, '
-                  'cancelling costs ₹49.',
+              'The cancellation terms that apply are shown before you pay '
+                  'and kept with your booking.',
             ),
             _PolicyPoint(
               'Once your expert arrives',

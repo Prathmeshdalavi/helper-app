@@ -254,11 +254,16 @@ Response `data`:
 
 ### GET /offers
 
-Auth: any.
+Auth: signed in. Changed in the Step 8 completion: this lists only what this customer could use right now. A coupon is
+listed when it is active, marked "Show in the Customer App" by an administrator (`advertised`), inside its dates, not
+used up, and not a first-booking coupon for someone who has already booked. The coupon named by
+`offers.first-booking-coupon` is always listed while it can be used, because the server applies it by itself. The
+words come from the coupon, so nothing is advertised that checkout would refuse. The seeded `offers` table
+(FIRST20, HABIT3, WEEKDAY) is no longer served; its rows are untouched. No coupon, no offers: the list is empty.
 
 Response `data`:
 ```json
-[{"code":"FIRST20","title":"20% off your first booking","detail":"Applied automatically at checkout. Valid on any service."}]
+[{"code":"SPRING","title":"10% off a booking","badge":"10% off","automatic":false,"detail":"Enter code SPRING at checkout. Up to ₹50."}]
 ```
 
 ### GET /support/faq
@@ -275,6 +280,8 @@ Response `data`:
 ### GET /experts/me
 
 Auth: HELPER. Errors: FORBIDDEN (suspended).
+
+A rejected document shows as `missing` in `documents`, and `documentNotes` (added in Step 8) maps it to the reason the administrator gave, for example `{"aadhaar":"Photo is blurry"}`. The note goes once the document is uploaded again; the map is empty when nothing was rejected.
 
 Response `data`:
 ```json
@@ -1397,6 +1404,9 @@ Request and response shapes: `openapi.json` or Swagger. Rules: [business rules](
 | DELETE | /safety/bookings/{id}/share | Signed in |
 | POST | /safety/bookings/{id}/share | Signed in |
 | POST | /safety/consents | Signed in |
+| GET | /safety/consents | Signed in |
+| GET | /safety/blocks | Signed in |
+| DELETE | /safety/blocks/{userId} | Signed in |
 | GET | /safety/contacts | Signed in |
 | POST | /safety/contacts | Signed in |
 | DELETE | /safety/contacts/{id} | Signed in |
@@ -1407,4 +1417,56 @@ Request and response shapes: `openapi.json` or Swagger. Rules: [business rules](
 ### GET /app/config
 
 Public. Minimum supported app versions, whether the update is mandatory, terms and privacy versions, the
-emergency contact and feature flags, all from business configuration. Neither app calls it yet.
+emergency contact and feature flags, all from business configuration. Both apps read it at start and whenever they
+return to the front. `maintenance` (setting `app.maintenance-mode`) pauses new bookings, sign-ups and going online;
+a visit already under way, SOS and check-ins keep working. `safetyCheckInMinutes` is a number only while the feature
+flag `safety-check-prompts=on` is set, otherwise `null` and the apps ask nothing. Feature flags are `name=on` or
+`name=off`, separated by commas. Known names: `chat` and `visit-sharing` (on unless set off; the server refuses the
+action too) and `safety-check-prompts` (off unless set on).
+
+## Added in Step 8
+
+All additive: no existing request or response field was removed or renamed. Schema change:
+`V17__mobile_integration.sql`.
+
+| Endpoint | Who | Body | Answer |
+|---|---|---|---|
+| `POST /bookings/quote` | customer | same as `POST /bookings` | `bill`, `couponCode`, `discount`, `terms`; nothing is saved and no coupon is used up |
+| `POST /experts/me/jobs/{id}/extension` | worker | `{"approve":true}` | the job; only when `visit.extension-approval-required` is on |
+| `POST /admin/bookings/{id}/reassign` | bookings write | `{"expertId":null,"reason":""}` (null returns it to the queue) | empty |
+| `POST /admin/bookings/{id}/reschedule` | bookings write | `{"startAt":"ISO-8601","reason":""}` | empty; the surcharge must match the paid one |
+| `GET /admin/safety-events/{id}/emergency-contacts` | safety write | none | `subject`, `name`, `phone`, `contacts`; open SOS or check-in alert only; every look is audited |
+| `POST /admin/safety-events/{id}/acknowledge` | safety write | none | empty |
+| `POST /admin/safety-events/{id}/escalate` | safety write | `{"note":""}` | empty |
+
+New response fields: booking `terms`, `extensionRequest`; job `extraMinutes`, `completionCodeRequired`,
+`extensionRequest`; app config `newBookingsEnabled`, `registrationEnabled`, `tips`; worker earnings
+`payoutAccountStatus`; admin worker `skills`, `rating`, `payoutAccount`; admin safety event
+`acknowledgedAt`, `escalatedAt`, `escalationNote`, `overdue`; SOS answer `alertDelivery`
+(`NOT_CONFIGURED` until a delivery provider exists).
+
+With `visit.extension-approval-required` on, `POST /bookings/{id}/extend` first answers
+`{"approval":"PENDING"}`. After the worker approves, the same call takes payment at the stored price. The
+setting ships off.
+
+## Added in the Step 8 completion
+
+All additive. Schema change: `V18__step8_completion.sql` (`coupons.advertised`, default false, so no existing coupon
+appears in the app until an administrator chooses it).
+
+| Endpoint | Who | Answer |
+|---|---|---|
+| `GET /safety/blocks` | signed in | the people you blocked: `[{"userId","name"}]`, first name only |
+| `DELETE /safety/blocks/{userId}` | signed in | empty; unblocking someone you did not block does nothing |
+| `GET /safety/consents` | signed in | `[{"document","version"}]` accepted by you |
+| `PUT /admin/coupons` | coupons write | new optional `advertised`; left as it was when omitted |
+
+Behaviour that changed:
+
+- `zones.require-coordinates` now ships **on** (approved in the Step 8 completion). A quote or booking for an address
+  without coordinates is refused with `SLOT_UNAVAILABLE` and "Add your location to this address to book". Editing an
+  address without sending `latitude` and `longitude` clears them.
+- New setting `app.maintenance-mode` (off). New enforced setting `safety.check-in-interval-minutes` (read by app
+  config only while the `safety-check-prompts` flag is on).
+- `POST /chat/{bookingId}/messages` and `POST /safety/bookings/{id}/share` are refused with `INVALID_STATE` when the
+  flags `chat` or `visit-sharing` are off.

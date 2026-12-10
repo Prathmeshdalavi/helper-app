@@ -88,7 +88,7 @@ class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
 
   Future<void> _extend() async {
     if (!mounted) return;
-    var paid = false;
+    bool? paid = false;
     final ok = await guard(context, () async {
       paid = await ref
           .read(bookingStoreProvider.notifier)
@@ -101,7 +101,14 @@ class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
           );
     });
     if (!mounted) return;
-    if (!ok || !paid) {
+    if (ok && paid == null) {
+      // The same request is sent again once the expert has agreed.
+      _key = Backend.newKey();
+      toast(context, 'Asked your expert. Nothing is charged until they agree.');
+      Navigator.of(context).pop();
+      return;
+    }
+    if (!ok || paid != true) {
       // A declined payment is final; the next attempt is a new one.
       if (ok) {
         _key = Backend.newKey();

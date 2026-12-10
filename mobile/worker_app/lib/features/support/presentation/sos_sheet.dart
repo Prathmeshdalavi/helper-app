@@ -19,7 +19,7 @@ Future<void> showSosSheet(BuildContext context) => showAppSheet<void>(
         toast(context, demo);
         return;
       }
-      var message = 'Safety desk alerted. $then';
+      var message = 'Alert recorded for the safety desk. $then';
       try {
         await backend.post('/experts/me/sos', <String, dynamic>{});
       } on AppException {
@@ -37,7 +37,7 @@ Future<void> showSosSheet(BuildContext context) => showAppSheet<void>(
         ),
         const SizedBox(height: 4),
         Text(
-          backend == null ? 'Demo only: nothing is sent or dialled yet.' : 'Choosing an option alerts the HerCare safety desk. Calls are not dialled from the app yet.',
+          backend == null ? 'Demo only: nothing is sent or dialled yet.' : 'Choosing an option records an alert for the HerCare safety desk. The app does not dial or message anyone yet, so call 112 yourself if you are in danger.',
           style: const TextStyle(color: AppColors.textMuted),
         ),
         const SizedBox(height: 10),

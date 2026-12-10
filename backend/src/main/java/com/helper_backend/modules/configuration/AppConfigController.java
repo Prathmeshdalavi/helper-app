@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.helper_backend.common.api.ApiResponse;
+import com.helper_backend.common.util.Money;
 
 /**
  * What an app may read before sign-in: versions, legal document versions, the support emergency contact
@@ -36,6 +37,15 @@ public class AppConfigController {
 		out.put("privacyVersion", config.get(settings.privacyVersion));
 		out.put("emergencyContact", config.get(settings.emergencyContact));
 		out.put("featureFlags", config.get(settings.featureFlags));
+		// Rules the apps must explain before anything is booked. Prices come from the quote, never from here.
+		out.put("maintenance", config.get(settings.maintenanceMode));
+		// Null while the prompts are switched off, so the apps ask nothing.
+		out.put("safetyCheckInMinutes", settings.featureOn(config, "safety-check-prompts", false)
+				? config.get(settings.checkInIntervalMinutes) : null);
+		out.put("newBookingsEnabled", config.get(settings.newBookingsEnabled));
+		out.put("registrationEnabled", config.get(settings.registrationEnabled));
+		out.put("tips", Map.of("min", Money.rupees(config.get(settings.tipMinPaise)), "max",
+				Money.rupees(config.get(settings.tipMaxPaise)), "windowDays", config.get(settings.tipWindowDays)));
 		return ApiResponse.ok(out);
 	}
 }

@@ -103,6 +103,29 @@ public class VisitService {
 		if (!clock.instant().isBefore(b.time("start_at").minusSeconds(60L * terms.policy().freeMinutes()))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "It is too late to reschedule this visit");
 		}
+		requireSameSurchargeSlot(b, terms, start);
+		move(b, start, customer, true, "JOB_RESCHEDULED");
+		audit.record(customer, "BOOKING_RESCHEDULED", "booking", id, b.time("start_at") + " -> " + start);
+		return bookings.get(customer, id);
+	}
+
+	/**
+	 * Operations move a visit, for example after a call from the customer. The new time must be a
+	 * bookable slot at the same surcharge; the customer's own allowance is not used up.
+	 */
+	public void rescheduleByOperations(UUID admin, UUID id, Instant start, String reason) {
+		Db.Row b = db.require("Booking", "SELECT * FROM bookings WHERE id = ? FOR UPDATE", id);
+		String status = b.str("status");
+		if (!"SCHEDULED".equals(b.str("kind")) || !(status.equals("CONFIRMED") || status.equals("ASSIGNED"))) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "This booking cannot be rescheduled");
+		}
+		requireSameSurchargeSlot(b, pricing.terms(b), start);
+		move(b, start, admin, false, "JOB_TIME_CHANGED");
+		audit.record(admin, "BOOKING_RESCHEDULED_BY_OPS", "booking", id,
+				b.time("start_at") + " -> " + start + ": " + reason);
+	}
+
+	private void requireSameSurchargeSlot(Db.Row b, BookingTerms terms, Instant start) {
 		ConfigSnapshot config = configuration.current();
 		ConfigContext where = pricing.context(b.str("service_title"), b.dbl("latitude"), b.dbl("longitude"));
 		schedule.validateStart(config, where, start);
@@ -110,17 +133,20 @@ public class VisitService {
 			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE,
 					"That time has a different price. Cancel and book it again.");
 		}
+	}
+
+	/** Back to the queue at the new time; the expert who had it is told. */
+	private void move(Db.Row b, Instant start, UUID actor, boolean countsAgainstLimit, String message) {
+		UUID id = b.uuid("id");
 		UUID expert = b.uuid("expert_id");
 		db.update("DELETE FROM job_offers WHERE booking_id = ?", id);
 		db.update("UPDATE bookings SET status = 'CONFIRMED', expert_id = NULL, expert_pay_paise = NULL, "
-				+ "assigned_at = NULL, start_at = ?, reschedule_count = reschedule_count + 1, updated_at = now() "
-				+ "WHERE id = ?", start, id);
-		log.status(id, "CONFIRMED", customer);
+				+ "assigned_at = NULL, start_at = ?, reschedule_count = reschedule_count + ?, updated_at = now() "
+				+ "WHERE id = ?", start, countsAgainstLimit ? 1 : 0, id);
+		log.status(id, "CONFIRMED", actor);
 		if (expert != null) {
-			notifications.event(expert, "JOB_RESCHEDULED", b.str("service_title"), id, start.toString());
+			notifications.event(expert, message, b.str("service_title"), id, start.toString());
 		}
-		audit.record(customer, "BOOKING_RESCHEDULED", "booking", id, b.time("start_at") + " -> " + start);
-		return bookings.get(customer, id);
 	}
 
 	/** The expert has waited at the door. The visit ends with the no-show charge. */

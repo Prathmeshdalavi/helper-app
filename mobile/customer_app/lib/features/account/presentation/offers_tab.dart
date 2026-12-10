@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../booking/presentation/rating_sheet.dart';
 import '../../home/presentation/widgets/common.dart';
@@ -37,57 +38,68 @@ class OffersTab extends ConsumerWidget {
                 _OfferCard(offer: o),
                 const SizedBox(height: 12),
               ],
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF2E2E32), Color(0xFF18181B)],
+              if (ref.watch(catalogProvider).offers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'No offers right now. Anything you can use will show here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13.5, color: AppInk.muted),
                   ),
-                  borderRadius: BorderRadius.circular(20),
                 ),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Refer & earn ₹200',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Your friend gets ₹50 on their first booking.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.35,
-                              color: Color(0xE6FFFFFF),
-                            ),
-                          ),
-                        ],
-                      ),
+              if (ref.watch(demoContentProvider)) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF2E2E32), Color(0xFF18181B)],
                     ),
-                    const SizedBox(width: 12),
-                    FilledButton(
-                      onPressed: () => showInviteSheet(context),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFF141414),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Refer & earn ₹200',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Your friend gets ₹50 on their first booking.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.35,
+                                color: Color(0xE6FFFFFF),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: const Text('Invite'),
-                    ),
-                  ],
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: () => showInviteSheet(context),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF141414),
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                        ),
+                        child: const Text('Invite'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

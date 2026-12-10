@@ -94,7 +94,7 @@ public class ZoneService {
 	public void requireServiceable(Double latitude, Double longitude, boolean coordinatesRequired) {
 		if (latitude == null || longitude == null) {
 			if (coordinatesRequired) {
-				throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "Pin this address on the map to book");
+				throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "Add your location to this address to book");
 			}
 		} else if (!serviceable(latitude, longitude)) {
 			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "We do not serve this address yet");

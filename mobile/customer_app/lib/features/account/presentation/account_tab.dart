@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/network/backend.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../auth/data/session.dart';
 import '../../booking/data/booking_store.dart';
@@ -14,6 +15,7 @@ import '../../home/presentation/widgets/common.dart';
 import '../data/address_store.dart';
 import '../data/wallet_store.dart';
 import 'edit_profile_sheet.dart';
+import 'safety_screens.dart';
 import 'saved_addresses_sheet.dart';
 
 const _gold = Color(0xFFBF7734);
@@ -102,8 +104,11 @@ class AccountTab extends ConsumerWidget {
                           onTap: () => context.push(Routes.favourites),
                         ),
                         const SizedBox(height: 14),
-                        _ReferCard(onTap: () => showInviteSheet(context)),
-                        const SizedBox(height: 26),
+                        if (ref.watch(demoContentProvider)) ...[
+                          _ReferCard(onTap: () => showInviteSheet(context)),
+                          const SizedBox(height: 26),
+                        ] else
+                          const SizedBox(height: 12),
                         const _SectionTitle('Your account'),
                         _Group(
                           children: [
@@ -121,6 +126,29 @@ class AccountTab extends ConsumerWidget {
                               subtitle: '${address.label} · ${address.line1}',
                               onTap: () => showSavedAddressesSheet(context),
                             ),
+                            if (ref.watch(backendProvider) != null) ...[
+                              ListRow(
+                                icon: Icons.notifications_none_rounded,
+                                title: 'Notifications',
+                                subtitle: 'Updates about your visits',
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const NotificationsScreen(),
+                                  ),
+                                ),
+                              ),
+                              ListRow(
+                                icon: Icons.contact_phone_outlined,
+                                title: 'Emergency contacts',
+                                subtitle: 'Used only during a safety alert',
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const EmergencyContactsScreen(),
+                                  ),
+                                ),
+                              ),
+                            ],
                             ListRow(
                               icon: Icons.manage_accounts_rounded,
                               title: 'Manage account',

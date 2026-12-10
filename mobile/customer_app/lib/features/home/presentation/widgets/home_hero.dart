@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../shared/widgets/app_photo.dart';
 import '../../../account/data/address_store.dart';
+import '../../../services/data/catalog.dart';
 import '../../../account/presentation/saved_addresses_sheet.dart';
 import '../../../auth/data/session.dart';
 import '../home_tab_provider.dart';
@@ -21,6 +22,10 @@ class HomeHero extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final name = session.firstName;
     final address = ref.watch(selectedAddressProvider);
+    final offers = ref.watch(catalogProvider).offers;
+    final chip = offers.isEmpty
+        ? null
+        : (offers.first.badge.isEmpty ? 'Offers' : offers.first.badge);
     return SizedBox(
       height: height,
       child: Stack(
@@ -70,12 +75,16 @@ class HomeHero extends ConsumerWidget {
                                     size: 18,
                                   ),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    address.label,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w800,
+                                  Flexible(
+                                    child: Text(
+                                      address.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
                                   ),
                                   const Icon(
@@ -101,42 +110,44 @@ class HomeHero extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      Pressable(
-                        onTap: () => ref.read(homeTabProvider.notifier).show(2),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.22),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.35),
+                      if (chip != null)
+                        Pressable(
+                          onTap: () =>
+                              ref.read(homeTabProvider.notifier).show(2),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.card_giftcard_rounded,
+                                  color: Colors.white,
+                                  size: 17,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  chip,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.card_giftcard_rounded,
-                                color: Colors.white,
-                                size: 17,
-                              ),
-                              SizedBox(width: 6),
-                              Text(
-                                '20% off',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
+                      if (chip != null) const SizedBox(width: 10),
                       Pressable(
                         onTap: () => ref.read(homeTabProvider.notifier).show(3),
                         child: Container(

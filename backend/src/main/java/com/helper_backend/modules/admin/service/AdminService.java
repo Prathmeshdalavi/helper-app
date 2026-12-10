@@ -25,6 +25,7 @@ import com.helper_backend.modules.helper.service.EarningsService;
 import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.modules.helper.service.ExpertLifeService;
 import com.helper_backend.modules.helper.service.ExpertService;
+import com.helper_backend.modules.safety.SafetyService;
 
 /**
  * The operations work the apps depend on (someone must approve documents, pay out, answer support).
@@ -51,11 +52,13 @@ public class AdminService {
 
 	private final ConfigurationService configuration;
 	private final SettingCatalog settings;
+	private final SafetyService safety;
 
 	public AdminService(Db db, Audit audit, FileStore files, BookingService bookings, ExpertService experts,
 			ExpertLifeService life, EarningsService earnings, ScheduleRules schedule, PlatformProperties props,
 			RulesProperties business, LedgerService ledger,
-			ConfigurationService configuration, SettingCatalog settings) {
+			ConfigurationService configuration, SettingCatalog settings, SafetyService safety) {
+		this.safety = safety;
 		this.configuration = configuration;
 		this.settings = settings;
 		this.business = business;
@@ -374,8 +377,54 @@ public class AdminService {
 		guard(admin);
 		return db.json("SELECT s.id, s.expert_id AS \"expertId\", e.code, u.full_name AS \"name\", "
 				+ "u.phone_e164 AS \"phone\", s.kind, s.reason, s.booking_id AS \"bookingId\", s.latitude, s.longitude, "
-				+ "s.created_at AS \"createdAt\" FROM safety_events s JOIN experts e ON e.user_id = s.expert_id "
-				+ "JOIN users u ON u.id = s.expert_id WHERE s.resolved_at IS NULL ORDER BY s.created_at LIMIT " + PAGE);
+				+ "s.created_at AS \"createdAt\", s.acknowledged_at AS \"acknowledgedAt\", "
+				+ "s.escalated_at AS \"escalatedAt\", s.escalation_note AS \"escalationNote\", "
+				+ "s.acknowledged_at IS NULL AND s.created_at < now() - make_interval(mins => ?) AS \"overdue\" "
+				+ "FROM safety_events s JOIN experts e ON e.user_id = s.expert_id "
+				+ "JOIN users u ON u.id = s.expert_id WHERE s.resolved_at IS NULL ORDER BY s.created_at LIMIT " + PAGE,
+				configuration.current().get(settings.sosAcknowledgeMinutes));
+	}
+
+	public void acknowledgeSafety(UUID admin, UUID id) {
+		guard(admin);
+		if (db.update("UPDATE safety_events SET acknowledged_at = now(), acknowledged_by = ? "
+				+ "WHERE id = ? AND resolved_at IS NULL AND acknowledged_at IS NULL", admin, id) == 0) {
+			throw new ApiException(ErrorCode.NOT_FOUND, "Unacknowledged safety event not found");
+		}
+		audit.record(admin, "SAFETY_ACKNOWLEDGED", "safety_event", id, null);
+	}
+
+	/** Records that the alert was passed on. Sending the message itself needs a provider. */
+	public void escalateSafety(UUID admin, UUID id, String note) {
+		guard(admin);
+		if (db.update("UPDATE safety_events SET escalated_at = now(), escalated_by = ?, escalation_note = ?, "
+				+ "acknowledged_at = coalesce(acknowledged_at, now()), "
+				+ "acknowledged_by = coalesce(acknowledged_by, ?) WHERE id = ? AND resolved_at IS NULL", admin,
+				note.trim(), admin, id) == 0) {
+			throw new ApiException(ErrorCode.NOT_FOUND, "Open safety event not found");
+		}
+		audit.record(admin, "SAFETY_ESCALATED", "safety_event", id, note.trim());
+	}
+
+	/**
+	 * The emergency contacts of the person in trouble, only while their alert is open. Every look is
+	 * recorded in the activity log.
+	 */
+	public Map<String, Object> safetyContacts(UUID admin, UUID id) {
+		guard(admin);
+		Db.Row event = db.require("Open safety event", "SELECT s.kind, s.reason, s.expert_id, b.customer_id "
+				+ "FROM safety_events s LEFT JOIN bookings b ON b.id = s.booking_id "
+				+ "WHERE s.id = ? AND s.resolved_at IS NULL AND s.kind IN ('SOS', 'CHECK_IN_ALERT')", id);
+		boolean customer = "CHECK_IN_ALERT".equals(event.str("kind")) && "customer".equals(event.str("reason"));
+		UUID person = event.uuid(customer ? "customer_id" : "expert_id");
+		audit.record(admin, "EMERGENCY_CONTACTS_VIEWED", "safety_event", id, customer ? "customer" : "expert");
+		Db.Row who = db.require("Person", "SELECT full_name, phone_e164 FROM users WHERE id = ?", person);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("subject", customer ? "customer" : "expert");
+		out.put("name", who.str("full_name"));
+		out.put("phone", who.str("phone_e164"));
+		out.put("contacts", safety.contacts(person));
+		return out;
 	}
 
 	public void resolveSafety(UUID admin, UUID id) {

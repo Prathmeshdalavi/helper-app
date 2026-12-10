@@ -115,6 +115,7 @@ public class ExpertService {
 		out.put("online", e.bool("online"));
 		out.put("profileComplete", e.time("profile_completed_at") != null);
 		out.put("documents", documents(userId));
+		out.put("documentNotes", documentNotes(userId));
 		out.put("verified", verified(userId));
 		long coins = coins(userId);
 		out.put("coins", coins);
@@ -148,6 +149,15 @@ public class ExpertService {
 		return out;
 	}
 
+	/** Why each rejected document was refused, as the administrator wrote it, so the expert knows what to fix. */
+	public Map<String, String> documentNotes(UUID userId) {
+		Map<String, String> out = new LinkedHashMap<>();
+		db.rows("SELECT doc_type, rejection_reason FROM kyc_documents WHERE expert_id = ? AND status = 'rejected' "
+				+ "AND rejection_reason IS NOT NULL ORDER BY doc_type", userId)
+				.forEach(r -> out.put(r.str("doc_type"), r.str("rejection_reason")));
+		return out;
+	}
+
 	public boolean verified(UUID userId) {
 		Map<String, String> docs = documents(userId);
 		// A police certificate stays mandatory for sensitive services whatever this says.
@@ -177,6 +187,9 @@ public class ExpertService {
 	public Map<String, Object> setOnline(UUID userId, boolean online) {
 		Db.Row e = require(userId, true);
 		if (online) {
+			if (configuration.current().get(settings.maintenanceMode)) {
+				throw new ApiException(ErrorCode.INVALID_STATE, "We are doing maintenance. Please try again soon.");
+			}
 			if (e.time("profile_completed_at") == null || !verified(userId)) {
 				throw new ApiException(ErrorCode.KYC_REQUIRED,
 						"Finish your profile and document verification to go online");

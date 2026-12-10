@@ -50,16 +50,18 @@ class ReferTab extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      const Text(
-                        'Earn up to ₹5,000',
-                        style: TextStyle(
+                      Text(
+                        demo ? 'Earn up to ₹5,000' : 'Bring a friend',
+                        style: const TextStyle(
                           fontSize: 26,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const Text(
-                        'for every friend who joins and works',
-                        style: TextStyle(color: AppColors.textMuted),
+                      Text(
+                        demo
+                            ? 'for every friend who joins and works'
+                            : 'Invite someone you know to work with HerCare',
+                        style: const TextStyle(color: AppColors.textMuted),
                       ),
                       const SizedBox(height: 14),
                       SizedBox(

@@ -65,16 +65,106 @@ final paymentMethodProvider =
       PaymentMethodNotifier.new,
     );
 
+/// What the server needs to price or make a visit. No amounts are ever sent.
+Map<String, dynamic> bookingBody(
+  BookingDraft draft,
+  String addressId,
+  String coupon,
+) => {
+  'kind': draft.instant ? 'INSTANT' : 'SCHEDULED',
+  'serviceTitle': draft.serviceTitle,
+  'minutes': draft.minutes,
+  if (!draft.instant) 'startAt': draft.start.toUtc().toIso8601String(),
+  'preferredExpertId': ?draft.expertId,
+  if (addressId.isNotEmpty) 'addressId': addressId,
+  if (coupon.isNotEmpty) 'couponCode': coupon,
+};
+
+/// The coupon typed on checkout; empty for none.
+class CouponNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String code) => state = code.trim().toUpperCase();
+}
+
+final couponProvider = NotifierProvider<CouponNotifier, String>(
+  CouponNotifier.new,
+);
+
+/// The total the customer saw and agreed to pay.
+class AgreedTotal extends Notifier<double?> {
+  @override
+  double? build() => null;
+
+  void set(double? total) => state = total;
+}
+
+final agreedTotalProvider = NotifierProvider<AgreedTotal, double?>(
+  AgreedTotal.new,
+);
+
+/// The server's price for the visit being set up.
+class Quote {
+  const Quote({required this.bill, required this.rules, this.couponCode});
+
+  final Bill bill;
+  final BookingRules rules;
+
+  /// The coupon the server applied, if any.
+  final String? couponCode;
+}
+
+/// Null without a server or before there is an address. A refusal (closed
+/// area, bad coupon) surfaces as the error and is not retried on its own.
+final quoteProvider = FutureProvider.autoDispose<Quote?>((ref) async {
+  final backend = ref.watch(backendProvider);
+  final draft = ref.watch(draftProvider);
+  if (backend == null || draft == null) return null;
+  // Adding a location to the same address can change its price, so that asks
+  // again too.
+  final (addressId, _, _) = ref.watch(
+    selectedAddressProvider.select((a) => (a.id, a.latitude, a.longitude)),
+  );
+  if (addressId.isEmpty) return null;
+  final json = await backend.post(
+    '/bookings/quote',
+    bookingBody(draft, addressId, ref.watch(couponProvider)),
+  ) as Map<String, dynamic>;
+  return Quote(
+    bill: Bill.fromJson(json['bill'] as Map<String, dynamic>),
+    rules: BookingRules.fromJson(json['terms'] as Map<String, dynamic>?),
+    couponCode: json['couponCode'] as String?,
+  );
+}, retry: (_, _) => null);
+
 /// One attempt to buy a draft. Reusing it makes a retry safe.
 class _Attempt {
-  _Attempt(this.draft);
+  _Attempt(this.draft, this.coupon, this.addressId);
 
   final BookingDraft draft;
+  final String coupon;
+  final String addressId;
   final createKey = Backend.newKey();
   String payKey = Backend.newKey();
   String? bookingId;
   String? paidWith;
 }
+
+/// Visits whose last refresh failed, so their screens can say so.
+class StaleBookings extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void mark(String id, bool stale) {
+    if (state.contains(id) == stale) return;
+    state = stale ? {...state, id} : state.difference({id});
+  }
+}
+
+final staleBookingsProvider = NotifierProvider<StaleBookings, Set<String>>(
+  StaleBookings.new,
+);
 
 /// All of the customer's bookings, newest first.
 class BookingStore extends Notifier<List<Booking>> {
@@ -106,15 +196,16 @@ class BookingStore extends Notifier<List<Booking>> {
     }
   }
 
-  /// Reloads one visit, e.g. while it is on screen. Failures are ignored:
-  /// the next poll tries again.
+  /// Reloads one visit, e.g. while it is on screen. A failure keeps what is
+  /// shown, marked as old, and the next poll tries again.
   Future<void> reload(String id) async {
     final backend = _backend;
     if (backend == null) return;
     try {
       _put(await backend.get('/bookings/$id'));
+      ref.read(staleBookingsProvider.notifier).mark(id, false);
     } on AppException {
-      // Keep what is shown.
+      ref.read(staleBookingsProvider.notifier).mark(id, true);
     }
   }
 
@@ -130,19 +221,36 @@ class BookingStore extends Notifier<List<Booking>> {
   /// booking, or null when the payment was declined. Only with a backend.
   Future<Booking?> checkout(BookingDraft draft, PaymentMethod method) async {
     final backend = _backend!;
-    final attempt = identical(_attempt?.draft, draft)
+    final coupon = ref.read(couponProvider);
+    final address = ref.read(selectedAddressProvider);
+    // Another address after a declined payment is another visit.
+    final attempt =
+        identical(_attempt?.draft, draft) &&
+            _attempt!.coupon == coupon &&
+            _attempt!.addressId == address.id
         ? _attempt!
-        : _attempt = _Attempt(draft);
+        : _attempt = _Attempt(draft, coupon, address.id);
     if (attempt.bookingId == null) {
-      final address = ref.read(selectedAddressProvider);
-      final created = await backend.post('/bookings', {
-        'kind': draft.instant ? 'INSTANT' : 'SCHEDULED',
-        'serviceTitle': draft.serviceTitle,
-        'minutes': draft.minutes,
-        if (!draft.instant) 'startAt': draft.start.toUtc().toIso8601String(),
-        'preferredExpertId': ?draft.expertId,
-        if (address.id.isNotEmpty) 'addressId': address.id,
-      }, attempt.createKey) as Map<String, dynamic>;
+      final created = await backend.post(
+        '/bookings',
+        bookingBody(draft, address.id, coupon),
+        attempt.createKey,
+      ) as Map<String, dynamic>;
+      final bill = created['bill'] as Map<String, dynamic>?;
+      final agreed = ref.read(agreedTotalProvider);
+      // Prices can be changed while the customer is looking at them. Nothing
+      // is charged unless the visit costs what was shown.
+      if (agreed != null &&
+          bill != null &&
+          ((bill['total'] as num).toDouble() - agreed).abs() > 0.001) {
+        await backend.post('/bookings/${created['id']}/cancel');
+        _attempt = null;
+        ref.invalidate(quoteProvider);
+        throw const AppException(
+          'PRICE_CHANGED',
+          'The price has changed. Please check the new bill.',
+        );
+      }
       attempt.bookingId = created['id'] as String;
     }
     // A different way of paying is a new payment, not a retry of the old one.
@@ -165,6 +273,8 @@ class BookingStore extends Notifier<List<Booking>> {
     }
     final booking = _put(await backend.get('/bookings/${attempt.bookingId}'));
     _attempt = null;
+    ref.read(couponProvider.notifier).set('');
+    ref.read(agreedTotalProvider.notifier).set(null);
     await ref.read(walletProvider.notifier).refresh();
     return booking;
   }
@@ -236,8 +346,28 @@ class BookingStore extends Notifier<List<Booking>> {
     });
   }
 
+  /// Moves a scheduled visit. The server checks the slot and the limit.
+  Future<void> reschedule(String id, DateTime start) async {
+    _put(
+      await _backend!.post('/bookings/$id/reschedule', {
+        'startAt': start.toUtc().toIso8601String(),
+      }),
+    );
+  }
+
+  /// The expert has not come: ask for someone else, or the money back.
+  Future<void> reportNoShow(String id, {required bool replace}) async {
+    _put(
+      await _backend!.post('/bookings/$id/worker-no-show', {
+        'resolution': replace ? 'REPLACE' : 'REFUND',
+      }),
+    );
+    await ref.read(walletProvider.notifier).refresh();
+  }
+
   /// Adds paid time to a running visit. False when the payment was declined.
-  Future<bool> extend(
+  /// Null when the expert has to approve first; nothing has been charged.
+  Future<bool?> extend(
     String id, {
     required int minutes,
     required int price,
@@ -250,6 +380,10 @@ class BookingStore extends Notifier<List<Booking>> {
         'minutes': minutes,
         'payment': paymentBody(method ?? upiApps.first),
       }, key ?? Backend.newKey()) as Map<String, dynamic>;
+      if (result['approval'] == 'PENDING') {
+        await reload(id);
+        return null;
+      }
       final paid = await settlePayment(
         backend,
         result['payment'] as Map<String, dynamic>,

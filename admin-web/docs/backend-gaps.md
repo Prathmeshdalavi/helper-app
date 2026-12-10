@@ -1,8 +1,20 @@
 # What the dashboard cannot do yet
 
-Step 7 did not change the backend. Where an API is missing, the page says so instead of showing made-up
-data or a button that does nothing. Each item needs a backend change or a decision, and approval before it
-is made. The priorities below are a recommendation, not an approved plan.
+Where an API is missing, the page says so instead of showing made-up data or a button that does nothing.
+Each item needs a backend change or a decision, and approval before it is made. The priorities below are a
+recommendation, not an approved plan.
+
+Closed in Step 8: emergency contacts during an open SOS or check-in alert, acknowledging and escalating an
+alert, reassigning and rescheduling a booking, a worker's skills, rating and payout verification status,
+and app screens for tips, rescheduling, no-show reports and safety check-ins.
+
+Closed in the Step 8 completion: the apps now use in-app chat (polling), visit sharing by code, blocking and
+unblocking, terms and privacy version consent, account deletion and data export, no-show evidence photos, safety
+check-in prompts, feature flags, maintenance mode, an offline strip with automatic retry, and a restart that stays
+signed in without a network. Offers appear only from coupons an administrator marks "Show in the Customer App".
+Addresses must have a location before a booking is priced or made.
+
+Fixed in the Step 8 device testing: a booking's "Price and revenue split" now includes paid extra time and its worker pay, so it matches the ledger, and a document rejection reason now reaches the Worker App (`documentNotes` on `GET /experts/me`).
 
 Every administrative action the backend offers has a screen, except data key re-encryption
 (`POST /admin/security/reencrypt`), which is left to operations staff on purpose.
@@ -11,22 +23,24 @@ Every administrative action the backend offers has a screen, except data key re-
 
 | Missing | Why it blocks | What the dashboard does now |
 | --- | --- | --- |
-| Emergency contacts of the customer and worker visible to the safety desk during an SOS | Whoever answers an SOS cannot reach anyone the person trusts | Shows the worker's phone, location and booking only |
-| Reassigning or rescheduling an already assigned booking | If a worker cannot come, the only choice is to cancel | Cancel; assign only while waiting |
-| Alerting the safety desk when no dashboard is open (also needs a delivery provider, section 3) | An SOS is seen only while someone is watching the page | Polls every 15 seconds while open |
-| Decisions on money, tax and ledger (`backend/docs/open-decisions.md`, items 1 to 5 and 7) | Ledger rows cannot be edited once real money is recorded | Shows what the backend calculates, marked as simulated |
+| Calling or messaging emergency contacts and the safety desk automatically (needs a delivery provider, section 3) | An SOS is seen only while someone is watching the page | Polls every 15 seconds while open, marks late alerts overdue, shows contacts to call by hand |
+| Decisions on money, tax and ledger (`backend/docs/open-decisions.md`, items 1 to 5, 7 and 14 to 16, including the negative margin on longer visits) | Ledger rows cannot be edited once real money is recorded | Shows what the backend calculates, marked as simulated |
 | A second real person with approval rights (open decision 10) | One super admin can create a second login and approve their own change a day later | Blocks self-approval from the same login |
 
 Deployment, not an API: serve the dashboard over HTTPS on the same origin as the API. A proxy in front of
 the dashboard container must pass the original `Host` and `X-Forwarded-Proto`.
 
-## 2. Required during Customer and Worker App integration
+## 2. Left after Customer and Worker App integration
 
 | Missing or unconnected | Note |
 | --- | --- |
-| App screens for tips, rescheduling, no-show reports, evidence photos, check-ins, visit sharing, references and preferences | The APIs exist; the apps do not call them yet. The dashboard shows their data once they do |
-| Worker skills, assigned services and ratings in the admin overview | Needed to judge an assignment |
-| Bank or UPI verification status of a worker in the admin overview | Needed before releasing a real payout |
+| Masked calls | Needs a telephony provider (section 3) |
+| A web page for a shared visit | The Customer App makes a sharing code and has a screen to follow one; a link people can open without the app needs hosting and a page |
+| The wording of the terms of use and privacy policy | The apps ask for agreement to a published version, but no document text exists to show; the apps still say "coming soon" for reading them |
+| Live chat without polling, and push for a new message | Chat refreshes every 5 seconds while open; push needs a provider |
+| Safety check-in prompts when the app is closed | They are asked only while the job or visit screen is open |
+| Data export as a file | The export is shown and copied; saving or sharing a file needs a file-sharing plugin |
+| Choosing an address on a map, or finding its coordinates from the typed text | The Customer App can add only the phone's current position, and only if the customer taps for it, standing at the address. Without it, the address cannot be booked (`zones.require-coordinates` is on). The seeded zones are provisional circles around Mumbai, Navi Mumbai and Thane, so other places are refused |
 | Customer referral rewards and the worker referral and incentive rules | Settings are stored but read by no code |
 | Settings that need the apps to be ready | The dashboard asks the approver to confirm this before approving |
 

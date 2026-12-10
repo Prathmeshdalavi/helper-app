@@ -3,6 +3,7 @@ package com.helper_backend.modules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -233,6 +234,9 @@ class WorkflowIntegrationTest extends IntegrationTestSupport {
 		put("/admin/kyc/" + expert.id() + "/aadhaar", admin, "{\"status\":\"rejected\"}").fails(400, "VALIDATION_FAILED");
 		put("/admin/kyc/" + expert.id() + "/aadhaar", admin, "{\"status\":\"rejected\",\"reason\":\"Blurred\"}").ok();
 		assertThat((String) get("/experts/me", expert).at("$.data.documents.aadhaar")).isEqualTo("missing");
+		assertThat((String) get("/experts/me", expert).at("$.data.documentNotes.aadhaar")).isEqualTo("Blurred");
+		upload("/experts/me/documents/aadhaar", expert, PNG).ok();
+		assertThat((Map<?, ?>) get("/experts/me", expert).at("$.data.documentNotes")).isEmpty();
 		assertThat((List<?>) get("/admin/audit-log", admin).ok().at("$.data")).isNotEmpty();
 	}
 }

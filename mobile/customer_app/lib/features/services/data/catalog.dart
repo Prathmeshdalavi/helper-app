@@ -12,9 +12,22 @@ import 'demo_service_details.dart';
 import 'demo_services.dart';
 
 class Offer {
-  const Offer(this.code, this.title, this.detail, this.icon);
+  const Offer(
+    this.code,
+    this.title,
+    this.detail,
+    this.icon, {
+    this.badge = '',
+    this.automatic = false,
+  });
 
   final String code;
+
+  /// Short form for a chip, such as "10% off".
+  final String badge;
+
+  /// Applied by the server without a code.
+  final bool automatic;
   final String title;
   final String detail;
   final IconData icon;
@@ -26,6 +39,7 @@ const _bundledOffers = [
     '20% off your first booking',
     'Applied automatically at checkout. Valid on any service.',
     Icons.local_offer_rounded,
+    badge: '20% off',
   ),
   Offer(
     'HABIT3',
@@ -49,7 +63,7 @@ class Catalog {
     this.extras = DemoExtraServices.all,
     this.taskGroups = DemoInclusions.groups,
     this.faq = DemoFaq.categories,
-    this.offers = _bundledOffers,
+    this.offers = const [],
   });
 
   final List<ServiceCategory> categories;
@@ -68,8 +82,11 @@ class CatalogNotifier extends Notifier<Catalog> {
         ref.watch(sessionProvider.select((s) => s.phone)) != null) {
       Future.microtask(refresh);
     }
-    // The bundled copy is shown until the server answers.
-    return const Catalog();
+    // The bundled copy is shown until the server answers. Offers are different:
+    // with a server none is shown unless the server has said it is valid.
+    return Catalog(
+      offers: ref.watch(backendProvider) == null ? _bundledOffers : const [],
+    );
   }
 
   Future<void> refresh() async {
@@ -110,6 +127,8 @@ class CatalogNotifier extends Notifier<Catalog> {
                       .firstOrNull
                       ?.icon ??
                   Icons.local_offer_rounded,
+              badge: o['badge'] as String? ?? '',
+              automatic: o['automatic'] as bool? ?? false,
             ),
         ],
       );

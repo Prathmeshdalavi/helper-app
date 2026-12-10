@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/location/location_service.dart';
 import '../../../core/network/backend.dart';
 import '../../auth/data/session.dart';
 import '../../booking/domain/booking.dart';
@@ -69,6 +70,8 @@ class AddressNotifier extends Notifier<AddressState> {
           label: a['label'] as String? ?? 'Other',
           line1: a['line1'] as String? ?? '',
           line2: a['line2'] as String? ?? '',
+          latitude: (a['latitude'] as num?)?.toDouble(),
+          longitude: (a['longitude'] as num?)?.toDouble(),
         ),
     ];
     var selected = '';
@@ -78,10 +81,13 @@ class AddressNotifier extends Notifier<AddressState> {
     state = AddressState(addresses: addresses, selectedId: selected);
   }
 
-  Map<String, dynamic> _body(String label, String line1, String line2) => {
-    'label': label,
-    'line1': line1,
-    'line2': line2,
+  /// The server replaces the whole address, so the coordinates are always sent.
+  Map<String, dynamic> _body(Address a) => {
+    'label': a.label,
+    'line1': a.line1,
+    'line2': a.line2,
+    'latitude': a.latitude,
+    'longitude': a.longitude,
   };
 
   Future<void> select(String id) async {
@@ -101,23 +107,29 @@ class AddressNotifier extends Notifier<AddressState> {
     required String label,
     required String line1,
     required String line2,
+    GeoPoint? at,
   }) async {
+    final a = Address(
+      id: 'a${_seq + 1}',
+      label: label,
+      line1: line1,
+      line2: line2,
+      latitude: at?.latitude,
+      longitude: at?.longitude,
+    );
     final backend = _backend;
     if (backend != null) {
-      _apply(await backend.post(_path, _body(label, line1, line2)));
+      _apply(await backend.post(_path, _body(a)));
       return;
     }
     _seq += 1;
-    final a = Address(id: 'a$_seq', label: label, line1: line1, line2: line2);
     state = AddressState(addresses: [...state.addresses, a], selectedId: a.id);
   }
 
   Future<void> update(Address a) async {
     final backend = _backend;
     if (backend != null) {
-      _apply(
-        await backend.put('$_path/${a.id}', _body(a.label, a.line1, a.line2)),
-      );
+      _apply(await backend.put('$_path/${a.id}', _body(a)));
       return;
     }
     state = AddressState(

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_theme.dart';
 import '../../../shared/widgets/premium.dart';
 import '../../../app/router/routes.dart';
+import '../../account/data/address_store.dart';
+import '../../account/presentation/saved_addresses_sheet.dart';
 import '../../home/presentation/widgets/common.dart';
 import '../data/booking_store.dart';
 import '../data/availability.dart';
@@ -192,6 +194,7 @@ class _InstantBodyState extends ConsumerState<_InstantBody> {
           _ContinueBar(
             price: _duration.price,
             eta: _helper.etaMinutes,
+            free: _helper.maxMinutes > 0,
             onTap: _continue,
           ),
         ],
@@ -230,12 +233,14 @@ class _BackButton extends StatelessWidget {
   }
 }
 
-class _AddressPill extends StatelessWidget {
+/// Where the helper will come: the saved address in use. Tapping changes it.
+class _AddressPill extends ConsumerWidget {
   const _AddressPill();
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final address = ref.watch(addressProvider).selected;
+    final pill = Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
@@ -249,21 +254,26 @@ class _AddressPill extends StatelessWidget {
           ),
         ],
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.home_rounded, size: 17, color: AppColors.lavender),
-          SizedBox(width: 8),
+          const Icon(Icons.home_rounded, size: 17, color: AppColors.lavender),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Home  ·  Sector 6, Navi Mumbai',
+              '${address.label}  ·  ${address.line1}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
             ),
           ),
-          Icon(Icons.expand_more_rounded, size: 20, color: AppInk.muted),
+          const Icon(Icons.expand_more_rounded, size: 20, color: AppInk.muted),
         ],
       ),
+    );
+    return Pressable(
+      onTap: () => showSavedAddressesSheet(context),
+      scale: 0.98,
+      child: pill,
     );
   }
 }
@@ -571,11 +581,15 @@ class _ContinueBar extends StatelessWidget {
   const _ContinueBar({
     required this.price,
     required this.eta,
+    required this.free,
     required this.onTap,
   });
 
   final int price;
   final int eta;
+
+  /// False when no helper can come now: then there is no price or time to show.
+  final bool free;
   final VoidCallback onTap;
 
   @override
@@ -598,7 +612,7 @@ class _ContinueBar extends StatelessWidget {
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),
                   child: Text(
-                    '₹$price',
+                    free ? '₹$price' : '—',
                     key: ValueKey(price),
                     style: const TextStyle(
                       fontSize: 20,
@@ -607,7 +621,7 @@ class _ContinueBar extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'Arrives in about $eta min',
+                  free ? 'Arrives in about $eta min' : 'No helper free now',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11.5, color: AppInk.muted),

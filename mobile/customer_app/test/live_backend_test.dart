@@ -69,6 +69,8 @@ void main() {
         label: 'Home',
         line1: '12 Lake View',
         line2: 'Koramangala, Bengaluru',
+        // Inside the seeded Navi Mumbai zone: a booking needs a located one.
+        at: (latitude: 19.033, longitude: 73.0297),
       );
       expect(read(addressProvider).selected.id, isNotEmpty);
 

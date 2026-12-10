@@ -1,5 +1,6 @@
 package com.helper_backend.modules.admin.controller;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import com.helper_backend.modules.admin.service.AdminService;
 import com.helper_backend.modules.admin.service.DispatchService;
 import com.helper_backend.modules.ledger.LedgerService;
 import com.helper_backend.modules.safety.SafetyService;
+import com.helper_backend.modules.visit.VisitService;
 import com.helper_backend.modules.zone.ZoneService;
 
 import jakarta.validation.Valid;
@@ -65,9 +67,11 @@ public class AdminOperationsController {
 	private final ZoneService zones;
 	private final SafetyService safety;
 	private final LedgerService ledger;
+	private final VisitService visits;
 
 	public AdminOperationsController(AdminService admin, DispatchService dispatch, ZoneService zones,
-			SafetyService safety, LedgerService ledger) {
+			SafetyService safety, LedgerService ledger, VisitService visits) {
+		this.visits = visits;
 		this.admin = admin;
 		this.dispatch = dispatch;
 		this.zones = zones;
@@ -142,6 +146,27 @@ public class AdminOperationsController {
 			@Valid @RequestBody Assign req) {
 		dispatch.assign(caller(jwt), id, req.expertId());
 		return ApiResponse.ok(null);
+	}
+
+	@PostMapping("/bookings/{id}/reassign")
+	public ApiResponse<Void> reassign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@Valid @RequestBody Reassign req) {
+		dispatch.reassign(caller(jwt), id, req.expertId(), req.reason());
+		return ApiResponse.ok(null);
+	}
+
+	@PostMapping("/bookings/{id}/reschedule")
+	public ApiResponse<Void> reschedule(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@Valid @RequestBody Move req) {
+		visits.rescheduleByOperations(caller(jwt), id, req.startAt(), req.reason());
+		return ApiResponse.ok(null);
+	}
+
+	/** No {@code expertId} puts the visit back in the queue. */
+	public record Reassign(UUID expertId, @NotBlank @Size(max = 200) String reason) {
+	}
+
+	public record Move(@NotNull Instant startAt, @NotBlank @Size(max = 200) String reason) {
 	}
 
 	@GetMapping("/complaints")

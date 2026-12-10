@@ -9,7 +9,7 @@ import '../../../shared/widgets/motion.dart';
 const _slides = <(HeroScene, String, String)>[
   (HeroScene.earn, 'Earn on every job', 'See your pay add up, day by day'),
   (HeroScene.flexible, 'Work your own shift', 'Go online when it suits you'),
-  (HeroScene.safe, 'Protected at work', 'Insurance and one-tap SOS'),
+  (HeroScene.safe, 'Protected at work', 'One-tap SOS whenever you need it'),
 ];
 
 /// Swipeable, self-advancing illustrations on the sign-in screen.

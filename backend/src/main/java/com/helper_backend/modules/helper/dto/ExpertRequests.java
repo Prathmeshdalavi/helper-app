@@ -54,6 +54,9 @@ public final class ExpertRequests {
 	public record Complete(@Pattern(regexp = "^[0-9]{4}$", message = "Enter the 4 digit code") String checkOutCode) {
 	}
 
+	public record ExtensionAnswer(@NotNull Boolean approve) {
+	}
+
 	public record Stars(@NotNull @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(5)
 			Integer stars) {
 	}

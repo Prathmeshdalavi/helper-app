@@ -81,6 +81,9 @@ class AdminSecurityMatrixTest extends IntegrationTestSupport {
 		allow("OPERATIONS SUPPORT", "POST bookings/{id}/cancel", "POST bookings/{id}/assign", "PUT users/{id}/status",
 				"GET safety-events", "POST safety-events/{id}/resolve", "GET incidents", "GET incidents/{id}/evidence",
 				"GET incidents/{id}/evidence/{evidenceId}/photo", "POST incidents/{id}/resolve");
+		allow("OPERATIONS SUPPORT", "POST bookings/{id}/reassign", "POST bookings/{id}/reschedule",
+				"GET safety-events/{id}/emergency-contacts", "POST safety-events/{id}/acknowledge",
+				"POST safety-events/{id}/escalate");
 		allow("OPERATIONS SUPPORT AUDITOR", "GET users/{id}");
 		allow("OPERATIONS VERIFICATION FINANCE AUDITOR", "GET experts", "GET experts/{id}");
 		allow("OPERATIONS VERIFICATION FINANCE", "PUT experts/{id}/status", "PUT experts/{id}/insurance",
@@ -328,7 +331,7 @@ class AdminSecurityMatrixTest extends IntegrationTestSupport {
 				Map.entry("messages", "{\"body\":\"hello\"}"), Map.entry("share", "{}"), Map.entry("check-in", "{\"safe\":true}"),
 				Map.entry("tasks", "{\"doneTasks\":[\"mopping\"]}"), Map.entry("start", "{\"code\":\"0000\"}"),
 				Map.entry("complete", "{\"code\":\"0000\"}"), Map.entry("customer-rating", "{\"stars\":4}"),
-				Map.entry("select", "{}"),
+				Map.entry("select", "{}"), Map.entry("extension", "{\"approve\":true}"),
 				Map.entry(address, "{\"label\":\"Home\",\"line1\":\"1 Other Road\",\"line2\":\"Bengaluru\"}"));
 
 		List<String> wrong = new ArrayList<>();

@@ -164,6 +164,8 @@ public class PaymentService {
 			setStatus(paymentId, "SUCCEEDED");
 			db.update("UPDATE bookings SET extra_minutes = extra_minutes + ?, extra_paise = extra_paise + ?, "
 					+ "updated_at = now() WHERE id = ?", p.num("extend_minutes"), amount, booking.uuid("id"));
+			db.update("UPDATE extension_requests SET status = 'USED' WHERE booking_id = ? AND status = 'APPROVED' "
+					+ "AND minutes = ?", booking.uuid("id"), p.num("extend_minutes"));
 		} else {
 			// Money arrived for something that can no longer happen: record it and give it back.
 			if (stale && db.count("SELECT count(*) FROM payments WHERE booking_id = ? AND purpose = 'BOOKING' "

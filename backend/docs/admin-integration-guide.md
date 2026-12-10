@@ -158,7 +158,7 @@ follow the role). A service is switched off with `booking.service-available`.
 
 "write" includes read. Super admins may do everything. Auditors never open documents or photographs.
 
-## All admin endpoints (83)
+## All admin endpoints (88)
 
 | Method | Path |
 |---|---|
@@ -177,6 +177,8 @@ follow the role). A service is switched off with `booking.service-available`.
 | GET | `/admin/bookings/{id}/money` |
 | GET | `/admin/bookings/{id}/photos/after` |
 | GET | `/admin/bookings/{id}/photos/before` |
+| POST | `/admin/bookings/{id}/reassign` |
+| POST | `/admin/bookings/{id}/reschedule` |
 | GET | `/admin/complaints` |
 | PUT | `/admin/complaints/{id}` |
 | POST | `/admin/config/drafts` |
@@ -228,6 +230,9 @@ follow the role). A service is switched off with `booking.service-available`.
 | GET | `/admin/records/{name}` |
 | GET | `/admin/reports/{name}` |
 | GET | `/admin/safety-events` |
+| POST | `/admin/safety-events/{id}/acknowledge` |
+| GET | `/admin/safety-events/{id}/emergency-contacts` |
+| POST | `/admin/safety-events/{id}/escalate` |
 | POST | `/admin/safety-events/{id}/resolve` |
 | POST | `/admin/security/reencrypt` |
 | GET | `/admin/support/threads` |
@@ -585,6 +590,8 @@ Response `data`:
 ```json
 {"price":{"listPaise":14900,"surchargePaise":0,"discountPaise":0,"servicePaise":14900,"platformFeePaise":1000,"travelPaise":0,"taxPaise":925,"totalPaise":16825,"taxMode":"EXCLUSIVE","serviceTaxBp":500,"feeTaxBp":1800,"gatewayExpenseBp":0},"configVersions":[]}
 ```
+
+`extraPaise` (added in Step 8) is the paid extra time, charged on top of `price.totalPaise` without tax. Once a worker is assigned, `revenue` counts it, and its worker pay, the same way the ledger does, so `revenue.grossPaise` equals the booking's PLATFORM_REVENUE ledger entry.
 
 ### Report
 

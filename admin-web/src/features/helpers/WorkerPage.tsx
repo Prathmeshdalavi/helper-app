@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Card, Descriptions, Table, Tabs } from "antd";
+import { Card, Descriptions, Table, Tabs } from "antd";
 import { Link, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { StatusTag } from "@/components/cells";
@@ -9,7 +9,7 @@ import { RecordTable } from "@/components/RecordTable";
 import { useCan } from "@/features/auth/permissions";
 import { KycActions } from "@/features/verification/KycActions";
 import { useAction } from "@/hooks/useAction";
-import { label, when } from "@/lib/format";
+import { label, onDay, when } from "@/lib/format";
 import { OnboardingPanel } from "./OnboardingPanel";
 import { WorkerMoney, WorkerZones, InsuranceForm } from "./WorkerForms";
 
@@ -27,6 +27,10 @@ export interface Worker {
   documents: { type: string; status: string; rejectionReason: string | null; reviewedAt: string | null }[];
   zones: unknown[];
   completedVisits: number;
+  skills: string[];
+  rating: { average: number | null; count: number };
+  /** The account number is never sent to the dashboard. */
+  payoutAccount: { kind: string; verificationStatus: string; holdUntil: string | null } | null;
 }
 
 export function WorkerPage() {
@@ -83,12 +87,25 @@ export function WorkerPage() {
                   { key: "joined", label: "Registered", children: when(w.createdAt) },
                   { key: "visits", label: "Completed visits", children: w.completedVisits },
                   { key: "coins", label: "Coins", children: w.coins },
+                  { key: "skills", label: "Skills", children: w.skills.map(label).join(", ") || "None added" },
+                  {
+                    key: "rating",
+                    label: "Rating",
+                    children: w.rating.count ? `${w.rating.average} from ${w.rating.count} ratings` : "No ratings yet",
+                  },
+                  {
+                    key: "payout",
+                    label: "Payout account",
+                    children: !w.payoutAccount ? (
+                      "Not added"
+                    ) : (
+                      <>
+                        {label(w.payoutAccount.kind)} <StatusTag value={w.payoutAccount.verificationStatus} />
+                        {w.payoutAccount.holdUntil && ` On hold until ${onDay(w.payoutAccount.holdUntil)}`}
+                      </>
+                    ),
+                  },
                 ]}
-              />
-              <Alert
-                type="info"
-                showIcon
-                title="Skills, ratings and bank account verification are not sent to the dashboard by the backend yet."
               />
             </Card>
 

@@ -53,7 +53,12 @@ void main() {
             );
         await container
             .read(addressProvider.notifier)
-            .add(label: 'Home', line1: '12 Lake View', line2: 'Bengaluru');
+            .add(
+              label: 'Home',
+              line1: '12 Lake View',
+              line2: 'Bengaluru',
+              at: (latitude: 19.033, longitude: 73.0297),
+            );
         final backend = container.read(backendProvider)!;
         final topUp = await backend.post('/wallet/topups', {
           'amount': 1000,

@@ -216,6 +216,26 @@ public class AdminController {
 		return ApiResponse.ok(admin.safetyEvents(CurrentUser.id(jwt)));
 	}
 
+	@GetMapping("/safety-events/{id}/emergency-contacts")
+	public ResponseEntity<ApiResponse<Map<String, Object>>> safetyContacts(@AuthenticationPrincipal Jwt jwt,
+			@PathVariable UUID id) {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(ApiResponse.ok(admin.safetyContacts(CurrentUser.id(jwt), id)));
+	}
+
+	@PostMapping("/safety-events/{id}/acknowledge")
+	public ApiResponse<Void> acknowledge(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+		admin.acknowledgeSafety(CurrentUser.id(jwt), id);
+		return ApiResponse.ok(null);
+	}
+
+	@PostMapping("/safety-events/{id}/escalate")
+	public ApiResponse<Void> escalate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@Valid @RequestBody AdminRequests.Escalation req) {
+		admin.escalateSafety(CurrentUser.id(jwt), id, req.note());
+		return ApiResponse.ok(null);
+	}
+
 	@PostMapping("/safety-events/{id}/resolve")
 	public ApiResponse<Void> resolve(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
 		admin.resolveSafety(CurrentUser.id(jwt), id);

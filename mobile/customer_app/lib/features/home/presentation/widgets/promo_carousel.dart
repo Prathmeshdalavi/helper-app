@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/routes.dart';
+import '../../../../core/network/backend.dart';
 import '../../../../shared/widgets/app_photo.dart';
+import '../../../services/data/catalog.dart';
 import 'common.dart';
 
 class _Promo {
@@ -24,7 +27,28 @@ class _Promo {
   final Alignment alignment;
 }
 
-const _promos = <_Promo>[
+const _images = [
+  ('assets/images/banner_living.jpg', Alignment(0, 0.1)),
+  ('assets/images/banner_bedroom.jpg', Alignment.center),
+  ('assets/images/banner_plants.jpg', Alignment(0, -0.15)),
+];
+
+/// What the server says is on offer right now: one banner per valid offer.
+List<_Promo> _fromOffers(List<Offer> offers) => [
+  for (var i = 0; i < offers.length; i++)
+    _Promo(
+      image: _images[i % _images.length].$1,
+      alignment: _images[i % _images.length].$2,
+      title: offers[i].title,
+      subtitle: offers[i].automatic
+          ? 'Applied at checkout'
+          : 'Use code ${offers[i].code}',
+      cta: 'Book now',
+    ),
+];
+
+/// Used only without a server (widget tests and demos).
+const _demoPromos = <_Promo>[
   _Promo(
     image: 'assets/images/banner_living.jpg',
     title: 'Your first booking,\n20% off',
@@ -48,14 +72,16 @@ const _promos = <_Promo>[
 ];
 
 /// Photo offer banners that advance on their own.
-class PromoCarousel extends StatefulWidget {
+class PromoCarousel extends ConsumerStatefulWidget {
   const PromoCarousel({super.key});
 
   @override
-  State<PromoCarousel> createState() => _PromoCarouselState();
+  ConsumerState<PromoCarousel> createState() => _PromoCarouselState();
 }
 
-class _PromoCarouselState extends State<PromoCarousel> {
+class _PromoCarouselState extends ConsumerState<PromoCarousel> {
+  List<_Promo> _promos = const [];
+
   final _controller = PageController(viewportFraction: 0.9);
   Timer? _timer;
   int _page = 0;
@@ -69,7 +95,7 @@ class _PromoCarouselState extends State<PromoCarousel> {
   void _startTimer() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!_controller.hasClients) return;
+      if (!_controller.hasClients || _promos.length < 2) return;
       _controller.animateToPage(
         (_page + 1) % _promos.length,
         duration: const Duration(milliseconds: 500),
@@ -87,6 +113,11 @@ class _PromoCarouselState extends State<PromoCarousel> {
 
   @override
   Widget build(BuildContext context) {
+    _promos = ref.watch(demoContentProvider)
+        ? _demoPromos
+        : _fromOffers(ref.watch(catalogProvider).offers);
+    if (_promos.isEmpty) return const SizedBox.shrink();
+    if (_page >= _promos.length) _page = 0;
     return Column(
       children: [
         SizedBox(

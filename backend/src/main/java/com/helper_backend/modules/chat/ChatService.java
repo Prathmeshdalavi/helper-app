@@ -12,6 +12,8 @@ import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
 import com.helper_backend.common.persistence.Db;
 import com.helper_backend.modules.auth.service.RateLimiter;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
 
 /** Chat between the customer and the expert of one booking. Nobody else can read or write it. */
 @Service
@@ -21,7 +23,12 @@ public class ChatService {
 	private final Db db;
 	private final RateLimiter limiter;
 
-	public ChatService(Db db, RateLimiter limiter) {
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
+
+	public ChatService(Db db, RateLimiter limiter, ConfigurationService configuration, SettingCatalog settings) {
+		this.configuration = configuration;
+		this.settings = settings;
 		this.db = db;
 		this.limiter = limiter;
 	}
@@ -53,6 +60,9 @@ public class ChatService {
 		Db.Row b = requireParticipant(user, bookingId);
 		if (!List.of("ASSIGNED", "ARRIVED", "IN_PROGRESS").contains(b.str("status"))) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "Chat is open only during a visit");
+		}
+		if (!settings.featureOn(configuration.current(), "chat", true)) {
+			throw new ApiException(ErrorCode.INVALID_STATE, "Chat is switched off for now");
 		}
 		String text = body == null ? "" : body.trim();
 		if (text.isEmpty() || text.length() > 1000) {

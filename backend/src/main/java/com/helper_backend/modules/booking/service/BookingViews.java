@@ -29,7 +29,9 @@ public class BookingViews {
 			         WHERE x.expert_id = b.expert_id) AS expert_rating,
 			       pu.full_name AS preferred_name, br.stars AS rating_stars, br.extra_star,
 			       EXISTS (SELECT 1 FROM favourite_experts f
-			                WHERE f.customer_id = b.customer_id AND f.expert_id = b.expert_id) AS favourited
+			                WHERE f.customer_id = b.customer_id AND f.expert_id = b.expert_id) AS favourited,
+			       (SELECT concat_ws(':', x.status, x.minutes, x.price_paise) FROM extension_requests x
+			         WHERE x.booking_id = b.id ORDER BY x.created_at DESC LIMIT 1) AS extension_request
 			  FROM bookings b
 			  LEFT JOIN users eu ON eu.id = b.expert_id
 			  LEFT JOIN users pu ON pu.id = b.preferred_expert_id
@@ -90,10 +92,40 @@ public class BookingViews {
 		out.put("arrivedAt", b.time("arrived_at"));
 		out.put("startedAt", b.time("started_at"));
 		out.put("completedAt", b.time("completed_at"));
+		out.put("extensionRequest", extensionRequest(b));
+		out.put("terms", terms(b));
 		out.put("cancellation", cancellationPreview(b));
 		out.put("cancelFee", b.numOrNull("cancel_fee_paise") == null ? null : Money.rupees(b.num("cancel_fee_paise")));
 		out.put("refundAmount", b.numOrNull("refund_paise") == null ? null : Money.rupees(b.num("refund_paise")));
 		return out;
+	}
+
+	/** The rules frozen on this booking that the app has to explain to the customer. */
+	private Map<String, Object> terms(Db.Row b) {
+		BookingTerms.Policy p = pricing.terms(b).policy();
+		Map<String, Object> out = new LinkedHashMap<>(rules(p));
+		out.put("reschedulesUsed", b.num("reschedule_count"));
+		return out;
+	}
+
+	/** The cancellation, reschedule and extra time rules as the customer needs to read them. */
+	static Map<String, Object> rules(BookingTerms.Policy p) {
+		boolean approved = p.cancellation() == RulesProperties.CancellationPolicy.APPROVED;
+		return Map.of("freeCancellationMinutes", p.freeMinutes(),
+				"cancellationFee", Money.rupees(approved ? p.afterAcceptanceFeePaise() : p.cancellationFeePaise()),
+				"arrivedFeePercent", (approved ? p.approvedArrivedFeeBp() : p.arrivedFeeBp()) / 100,
+				"rescheduleLimit", p.rescheduleLimit(), "maxExtraMinutes", p.maxExtraMinutes(),
+				"complaintWindowHours", p.complaintWindowHours());
+	}
+
+	private static Map<String, Object> extensionRequest(Db.Row b) {
+		String stored = b.str("extension_request");
+		if (stored == null || !"IN_PROGRESS".equals(b.str("status"))) {
+			return null;
+		}
+		String[] part = stored.split(":");
+		return Map.of("status", part[0], "minutes", Integer.parseInt(part[1]),
+				"price", Money.rupees(Long.parseLong(part[2])));
 	}
 
 	private static Map<String, Object> expert(Db.Row b) {

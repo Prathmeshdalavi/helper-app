@@ -5,6 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -12,6 +14,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.helper_backend.common.api.ApiResponse;
 import com.helper_backend.common.persistence.Db;
+import com.helper_backend.common.security.CurrentUser;
+import com.helper_backend.modules.configuration.ConfigurationService;
+import com.helper_backend.modules.configuration.SettingCatalog;
+import com.helper_backend.modules.coupon.CouponService;
 
 /** Read-only content the customer app currently keeps as demo data. */
 @RestController
@@ -19,9 +25,16 @@ import com.helper_backend.common.persistence.Db;
 public class ContentController {
 
 	private final Db db;
+	private final CouponService coupons;
+	private final ConfigurationService configuration;
+	private final SettingCatalog settings;
 
-	public ContentController(Db db) {
+	public ContentController(Db db, CouponService coupons, ConfigurationService configuration,
+			SettingCatalog settings) {
 		this.db = db;
+		this.coupons = coupons;
+		this.configuration = configuration;
+		this.settings = settings;
 	}
 
 	/** Reviews come only from real customer ratings; written reviews are not collected by either app. */
@@ -50,8 +63,9 @@ public class ContentController {
 	}
 
 	@GetMapping("/offers")
-	public ApiResponse<List<Map<String, Object>>> offers() {
-		return ApiResponse.ok(db.json("SELECT code, title, detail FROM offers WHERE active ORDER BY display_order"));
+	public ApiResponse<List<Map<String, Object>>> offers(@AuthenticationPrincipal Jwt jwt) {
+		return ApiResponse.ok(coupons.offers(CurrentUser.id(jwt),
+				configuration.current().get(settings.firstBookingCoupon)));
 	}
 
 	@GetMapping("/support/faq")

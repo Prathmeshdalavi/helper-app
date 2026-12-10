@@ -61,7 +61,8 @@ public class UserService {
 	}
 
 	private void requireRegistrationOpen() {
-		if (!configuration.current().get(settings.registrationEnabled)) {
+		var config = configuration.current();
+		if (!config.get(settings.registrationEnabled) || config.get(settings.maintenanceMode)) {
 			throw new ApiException(ErrorCode.FORBIDDEN, "New sign-ups are paused. Please try again later.");
 		}
 	}

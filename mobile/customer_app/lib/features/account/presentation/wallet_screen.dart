@@ -118,35 +118,38 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: premiumGreenFill,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(
-                            Icons.card_giftcard_rounded,
-                            size: 20,
-                            color: premiumGreen,
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Add ₹500 or more and get 5% extra as bonus. '
-                              'Use it on any booking.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1.4,
-                                color: premiumGreen,
+                    if (WalletNotifier.bonusPercent > 0) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: premiumGreenFill,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.card_giftcard_rounded,
+                              size: 20,
+                              color: premiumGreen,
+                            ),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Add ₹${WalletNotifier.bonusThreshold} or more and get '
+                                '${WalletNotifier.bonusPercent}% extra as bonus. '
+                                'Use it on any booking.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: premiumGreen,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 26),
                     const Padding(
                       padding: EdgeInsets.only(left: 4, bottom: 12),

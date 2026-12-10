@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/backend.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
@@ -21,7 +24,9 @@ Future<void> showRatingSheet(
     context,
     builder: (_) => _RatingSheet(booking: booking, initialStars: initialStars),
   );
-  if (submitted == true && context.mounted) {
+  if (submitted == true &&
+      context.mounted &&
+      ProviderScope.containerOf(context).read(demoContentProvider)) {
     await showInviteSheet(context);
   }
 }

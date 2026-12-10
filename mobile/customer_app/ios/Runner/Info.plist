@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>To photograph proof if your helper does not arrive.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>To check that we serve your address and show its local price.</string>
 </dict>
 </plist>

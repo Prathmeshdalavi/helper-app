@@ -23,6 +23,7 @@ import com.helper_backend.common.util.Money;
 import com.helper_backend.config.PlatformProperties;
 import com.helper_backend.modules.address.service.AddressService;
 import com.helper_backend.modules.auth.service.RateLimiter;
+import com.helper_backend.modules.pricing.BookingTerms;
 import com.helper_backend.modules.zone.ZoneService;
 import com.helper_backend.modules.configuration.ConfigContext;
 import com.helper_backend.modules.configuration.ConfigSnapshot;
@@ -170,6 +171,59 @@ public class BookingService {
 	public Map<String, Object> create(UUID customer, CreateBookingRequest req) {
 		requireActive(customer);
 		limiter.hit("book", customer.toString(), 30, Duration.ofHours(1));
+		Prepared p = prepare(customer, req);
+		PricingEngine.Quote q = p.priced().quote();
+		UUID id = UUID.randomUUID();
+		db.update("""
+				INSERT INTO bookings (id, code, customer_id, service_title, kind, status, start_at, minutes,
+				    service_paise, original_paise, platform_fee_paise, travel_paise, tax_paise, total_paise,
+				    address_label, address_line1, address_line2, latitude, longitude,
+				    preferred_expert_id, eta_minutes, check_in_code, check_out_code, discount_paise, terms_snapshot)
+				VALUES (?, 'HC' || nextval('booking_code_seq'), ?, ?, ?, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?,
+				    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				""", id, customer, req.serviceTitle(), req.kind(), p.start(), req.minutes(), q.servicePaise(),
+				q.originalPaise(), q.platformFeePaise(), q.travelPaise(), q.taxPaise(), q.totalPaise(),
+				p.address().str("label"), p.address().str("line1"), p.address().str("line2"),
+				p.address().dbl("latitude"), p.address().dbl("longitude"), p.preferred(), p.etaMinutes(), code(),
+				code(), q.discountPaise(), pricing.write(p.priced().terms()));
+		if (q.discountPaise() > 0) {
+			coupons.redeemed(p.coupon(), customer, id, Math.toIntExact(q.discountPaise()));
+		}
+		log.status(id, "PENDING_PAYMENT", customer);
+		return get(customer, id);
+	}
+
+	/**
+	 * The bill a booking made now would get, from the same checks and sums as {@link #create}. Nothing
+	 * is stored and no coupon is used up.
+	 */
+	public Map<String, Object> quote(UUID customer, CreateBookingRequest req) {
+		requireActive(customer);
+		limiter.hit("quote", customer.toString(), 240, Duration.ofHours(1));
+		Prepared p = prepare(customer, req);
+		PricingEngine.Quote q = p.priced().quote();
+		BookingTerms.Policy policy = p.priced().terms().policy();
+		Map<String, Object> bill = new LinkedHashMap<>();
+		bill.put("service", Money.rupees(q.servicePaise()));
+		bill.put("original", Money.rupees(q.originalPaise()));
+		bill.put("platformFee", Money.rupees(q.platformFeePaise()));
+		bill.put("tax", Money.rupees(q.taxPaise()));
+		bill.put("travel", Money.rupees(q.travelPaise()));
+		bill.put("total", Money.rupees(q.totalPaise()));
+		bill.put("savings", Money.rupees(q.originalPaise() - q.servicePaise()));
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("bill", bill);
+		out.put("couponCode", q.discountPaise() > 0 ? p.coupon() : null);
+		out.put("discount", Money.rupees(q.discountPaise()));
+		out.put("terms", BookingViews.rules(policy));
+		return out;
+	}
+
+	private record Prepared(Db.Row address, Instant start, UUID preferred, Integer etaMinutes, String coupon,
+			PricingService.Priced priced) {
+	}
+
+	private Prepared prepare(UUID customer, CreateBookingRequest req) {
 		requireService(req.serviceTitle());
 		boolean instant = "INSTANT".equals(req.kind());
 		Db.Row address = addresses.forBooking(customer, req.addressId());
@@ -197,29 +251,16 @@ public class BookingService {
 				list -> typed != null ? coupons.discount(typed, customer, Math.toIntExact(list), floor)
 						: automatic.isEmpty() ? 0
 								: coupons.discountIfEligible(automatic, customer, Math.toIntExact(list), floor));
-		PricingEngine.Quote q = priced.quote();
-		UUID id = UUID.randomUUID();
-		db.update("""
-				INSERT INTO bookings (id, code, customer_id, service_title, kind, status, start_at, minutes,
-				    service_paise, original_paise, platform_fee_paise, travel_paise, tax_paise, total_paise,
-				    address_label, address_line1, address_line2, latitude, longitude,
-				    preferred_expert_id, eta_minutes, check_in_code, check_out_code, discount_paise, terms_snapshot)
-				VALUES (?, 'HC' || nextval('booking_code_seq'), ?, ?, ?, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?,
-				    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				""", id, customer, req.serviceTitle(), req.kind(), start, req.minutes(), q.servicePaise(),
-				q.originalPaise(), q.platformFeePaise(), q.travelPaise(), q.taxPaise(), q.totalPaise(),
-				address.str("label"), address.str("line1"), address.str("line2"), latitude, longitude, preferred,
-				instant ? config.get(settings.defaultEtaMinutes, where) : null, code(), code(), q.discountPaise(),
-				pricing.write(priced.terms()));
-		if (q.discountPaise() > 0) {
-			coupons.redeemed(typed != null ? typed : automatic, customer, id, Math.toIntExact(q.discountPaise()));
-		}
 		zones.requireServiceable(latitude, longitude, config.get(settings.requireCoordinates, where));
-		log.status(id, "PENDING_PAYMENT", customer);
-		return get(customer, id);
+		return new Prepared(address, start, preferred,
+				instant ? config.get(settings.defaultEtaMinutes, where) : null,
+				typed != null ? typed : automatic, priced);
 	}
 
 	private void requireOpenForBooking(ConfigSnapshot config, ConfigContext where, boolean instant) {
+		if (config.get(settings.maintenanceMode)) {
+			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "We are doing maintenance. Please try again soon.");
+		}
 		if (!config.get(settings.newBookingsEnabled, where)) {
 			throw new ApiException(ErrorCode.SLOT_UNAVAILABLE, "New bookings are paused. Please try again later.");
 		}
@@ -319,6 +360,21 @@ public class BookingService {
 				pricing.context(b.str("service_title"), b.dbl("latitude"), b.dbl("longitude")), "EXTEND", req.minutes())[0];
 		if (b.num("extra_minutes") + req.minutes() > pricing.terms(b).policy().maxExtraMinutes()) {
 			throw new ApiException(ErrorCode.INVALID_STATE, "This visit cannot be extended any further");
+		}
+		if (configuration.current().get(settings.extensionApprovalRequired)) {
+			var open = db.find("SELECT * FROM extension_requests WHERE booking_id = ? AND minutes = ? "
+					+ "AND status IN ('PENDING', 'APPROVED')", id, req.minutes());
+			if (open.isEmpty()) {
+				db.update("UPDATE extension_requests SET status = 'WITHDRAWN' WHERE booking_id = ? "
+						+ "AND status IN ('PENDING', 'APPROVED')", id);
+				db.update("INSERT INTO extension_requests (booking_id, minutes, price_paise) VALUES (?, ?, ?)", id,
+						req.minutes(), Math.toIntExact(price));
+			}
+			if (open.isEmpty() || "PENDING".equals(open.get().str("status"))) {
+				return Map.of("approval", "PENDING", "booking", get(customer, id));
+			}
+			// The price the customer was shown when asking is the price charged.
+			price = open.get().num("price_paise");
 		}
 		Map<String, Object> payment = payments.charge(customer, "EXTENSION", id, req.minutes(),
 				Math.toIntExact(price), req.payment(), "Extended " + b.str("service_title"));

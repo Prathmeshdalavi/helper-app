@@ -16,7 +16,15 @@ class Job {
     required this.note,
     this.offerId,
     this.answerWithin,
+    this.completionCodeRequired = false,
+    this.extraRequested,
   });
+
+  /// The customer's finishing code must be sent with this job.
+  final bool completionCodeRequired;
+
+  /// Extra minutes the customer is waiting to hear about.
+  final int? extraRequested;
 
   final String id;
   final String service;
@@ -65,6 +73,11 @@ class Job {
       note: json['note'] as String? ?? '',
       offerId: offerId,
       answerWithin: answerWithin,
+      completionCodeRequired: json['completionCodeRequired'] == true,
+      extraRequested: switch (json['extensionRequest']) {
+        {'status': 'PENDING', 'minutes': final num m} => m.round(),
+        _ => null,
+      },
     );
   }
 

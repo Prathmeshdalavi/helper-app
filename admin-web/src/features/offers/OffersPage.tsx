@@ -19,6 +19,8 @@ export interface CouponInput {
   totalLimit?: number | null;
   endsAt?: string | null;
   active: boolean;
+  /** Shown to customers in the app. Off unless chosen here. */
+  advertised: boolean;
 }
 
 const toLocalInput = (iso: unknown) => {
@@ -38,6 +40,7 @@ const fromRow = (row: Row): CouponInput => ({
   totalLimit: row.totalLimit as number | null,
   endsAt: row.endsAt as string | null,
   active: Boolean(row.active),
+  advertised: Boolean(row.advertised),
 });
 
 function CouponFields({ editing }: { editing?: boolean }) {
@@ -91,6 +94,13 @@ function CouponFields({ editing }: { editing?: boolean }) {
       <Form.Item name="active" valuePropName="checked" noStyle>
         <Checkbox>Active</Checkbox>
       </Form.Item>
+      <Form.Item
+        name="advertised"
+        valuePropName="checked"
+        extra="The app lists only active coupons marked here, while they are in date and not used up. Nothing else is advertised."
+      >
+        <Checkbox>Show in the Customer App</Checkbox>
+      </Form.Item>
     </>
   );
 }
@@ -117,7 +127,7 @@ export function OffersPage() {
             trigger="New coupon"
             title="New coupon"
             buttonProps={{ type: "primary" }}
-            initial={{ minService: 0, perUserLimit: 1, firstBookingOnly: false, active: false }}
+            initial={{ minService: 0, perUserLimit: 1, firstBookingOnly: false, active: false, advertised: false }}
             onSubmit={(v) => save.mutateAsync(v)}
           >
             <CouponFields />

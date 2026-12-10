@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -65,8 +67,18 @@ class SessionNotifier extends Notifier<Session> {
     try {
       final user = await backend.get('/users/me');
       state = Session.fromJson(user! as Map<String, dynamic>);
+      await backend.saveProfile(jsonEncode(user));
       return true;
     } on AppException catch (e) {
+      // Without a connection (or while the server is down) the person is still
+      // signed in: reopen the app as they left it and refresh when it is back.
+      if (e.code == 'NETWORK_ERROR' || e.code == 'INTERNAL_ERROR') {
+        final cached = await backend.readProfile();
+        if (cached != null) {
+          state = Session.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+          return true;
+        }
+      }
       ref.read(loadErrorProvider.notifier).report(e);
       return false;
     }
@@ -85,6 +97,7 @@ class SessionNotifier extends Notifier<Session> {
         'email': args.email!.trim(),
     }) as Map<String, dynamic>;
     await backend.saveTokens(data);
+    await backend.saveProfile(jsonEncode(data['user']));
     state = Session.fromJson(data['user'] as Map<String, dynamic>);
     return state.name;
   }
@@ -110,6 +123,7 @@ class SessionNotifier extends Notifier<Session> {
       'gender': ?gender,
     });
     state = Session.fromJson(user! as Map<String, dynamic>);
+    await backend.saveProfile(jsonEncode(user));
   }
 
   void signOut() {

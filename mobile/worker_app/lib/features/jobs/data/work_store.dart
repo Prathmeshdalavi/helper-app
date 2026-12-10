@@ -42,7 +42,11 @@ class WorkState {
     this.doneTasks = const {},
     this.beforePhoto = false,
     this.afterPhoto = false,
+    this.stale = false,
   });
+
+  /// The last check with the server failed, so the job may have changed.
+  final bool stale;
 
   /// When work began on the active job.
   final DateTime? startedAt;
@@ -92,7 +96,9 @@ class WorkNotifier extends Notifier<WorkState> {
     Set<HomeTask>? doneTasks,
     bool? beforePhoto,
     bool? afterPhoto,
+    bool? stale,
   }) => WorkState(
+    stale: stale ?? state.stale,
     online: online ?? state.online,
     offer: offer != null ? offer() : state.offer,
     active: active != null ? active() : state.active,
@@ -154,8 +160,9 @@ class WorkNotifier extends Notifier<WorkState> {
     );
   }
 
-  /// Notices when the server ended the active job, usually a cancellation.
-  /// Failures are ignored: the next check tries again.
+  /// Notices what the server changed about the active job: it was taken away,
+  /// or the customer asked for or paid for extra time. A failed check marks
+  /// what is shown as old; the next one tries again.
   Future<void> syncJob() async {
     final backend = _backend;
     bool idle() =>
@@ -166,13 +173,17 @@ class WorkNotifier extends Notifier<WorkState> {
       final job = await backend.get('/experts/me/jobs/active') as _Json?;
       if (idle() || state.active!.id != id) return;
       if (job == null || job['id'] != id) {
-        state = _with(active: () => null);
+        state = _with(active: () => null, stale: false);
         ref
             .read(loadErrorProvider.notifier)
-            .report(const AppException('JOB_ENDED', 'This job was cancelled'));
+            .report(
+              const AppException('JOB_ENDED', 'This job is no longer yours'),
+            );
+        return;
       }
+      state = _with(active: () => Job.fromJson(job), stale: false);
     } on AppException {
-      return;
+      state = _with(stale: true);
     }
   }
 
@@ -302,8 +313,32 @@ class WorkNotifier extends Notifier<WorkState> {
     );
   }
 
-  /// Finishes the job and credits pay and coins.
-  Future<void> complete() async {
+  /// Says yes or no to the extra time the customer asked for.
+  Future<void> answerExtension(bool approve) async {
+    final json = await _backend!.post('$_jobPath/extension', {
+      'approve': approve,
+    }) as _Json;
+    state = _with(active: () => Job.fromJson(json));
+  }
+
+  /// Nobody opened the door. The server enforces the waiting time.
+  Future<void> reportCustomerAbsent() async {
+    await _backend!.post('$_jobPath/customer-no-show');
+  }
+
+  /// Leaves the job screen once a no-show is reported (and any photos sent).
+  void leaveJob() => state = _with(active: () => null);
+
+  /// Tells the safety desk the expert does not feel safe on this job.
+  Future<void> reportUnsafe() async {
+    await _backend!.post('/safety/bookings/${state.active!.id}/check-in', {
+      'safe': false,
+    });
+  }
+
+  /// Finishes the job and credits pay and coins. [code] is the customer's
+  /// finishing code, needed only when the booking asks for it.
+  Future<void> complete([String? code]) async {
     final job = state.active;
     if (job == null || state.stage == JobStage.completed) return;
     final backend = _backend;
@@ -311,7 +346,9 @@ class WorkNotifier extends Notifier<WorkState> {
       _finishing = true;
       try {
         _applyJob(
-          await backend.post('$_jobPath/complete', <String, dynamic>{}),
+          await backend.post('$_jobPath/complete', <String, dynamic>{
+            'checkOutCode': ?code,
+          }),
         );
       } finally {
         _finishing = false;

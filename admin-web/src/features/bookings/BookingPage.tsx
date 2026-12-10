@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Card, Descriptions, Form, Input, Space, Table, Tabs, Timeline } from "antd";
+import { Alert, Card, Descriptions, Form, Input, Select, Space, Table, Tabs, Timeline } from "antd";
 import { Link, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { StatusTag } from "@/components/cells";
@@ -30,6 +30,8 @@ interface Booking {
 interface BookingMoney {
   price: Record<string, number | string>;
   configVersions: unknown[];
+  /** Paid extra time; charged on top of the bill and counted in the revenue split. */
+  extraPaise?: number;
   /** Sent only once a worker is assigned, because it depends on their pay. */
   revenue?: Record<string, number>;
 }
@@ -114,6 +116,91 @@ function Assign({ bookingId }: { bookingId: string }) {
   );
 }
 
+const REASSIGNABLE = ["ASSIGNED", "ARRIVED"];
+const MOVABLE = ["CONFIRMED", "ASSIGNED"];
+const QUEUE = "queue";
+
+/** Rendered only inside the open dialog, so candidates are fetched when they are needed. */
+function WorkerChoice({ bookingId }: { bookingId: string }) {
+  const candidates = useQuery({
+    queryKey: ["candidates", bookingId],
+    queryFn: () => api.get<Candidate[]>(`/admin/bookings/${bookingId}/candidates`),
+  });
+  return (
+    <Form.Item name="expertId" label="New worker" rules={[{ required: true }]}>
+      <Select
+        loading={candidates.isLoading}
+        options={[
+          { value: QUEUE, label: "No one yet: put it back in the queue" },
+          ...(candidates.data ?? []).map((c) => ({ value: c.expertId, label: `${c.name || "Unnamed"} (${c.code})` })),
+        ]}
+      />
+    </Form.Item>
+  );
+}
+
+export function MoveActions({ id, status }: { id: string; status: string }) {
+  const invalidate = ["booking", "candidates", "records", "dashboard"];
+  const reassign = useAction(
+    (v: { expertId: string; reason: string }) =>
+      api.post(`/admin/bookings/${id}/reassign`, {
+        expertId: v.expertId === QUEUE ? null : v.expertId,
+        reason: v.reason,
+      }),
+    { success: "Booking reassigned", invalidate },
+  );
+  const reschedule = useAction(
+    // The field has no time zone of its own; the business runs on India time.
+    (v: { startAt: string; reason: string }) =>
+      api.post(`/admin/bookings/${id}/reschedule`, {
+        startAt: new Date(`${v.startAt}:00+05:30`).toISOString(),
+        reason: v.reason,
+      }),
+    { success: "Booking moved", invalidate },
+  );
+  const reason = (
+    <Form.Item name="reason" label="Reason" rules={[{ required: true }]}>
+      <Input.TextArea maxLength={200} showCount />
+    </Form.Item>
+  );
+  return (
+    <>
+      {REASSIGNABLE.includes(status) && (
+        <FormModal<{ expertId: string; reason: string }>
+          trigger="Reassign worker"
+          title="Move this booking to another worker"
+          okText="Reassign"
+          onSubmit={(v) => reassign.mutateAsync(v)}
+        >
+          <WorkerChoice bookingId={id} />
+          {reason}
+        </FormModal>
+      )}
+      {MOVABLE.includes(status) && (
+        <FormModal<{ startAt: string; reason: string }>
+          trigger="Reschedule"
+          title="Move this booking to another time"
+          okText="Move"
+          note={
+            <Alert
+              type="info"
+              showIcon
+              className="gap-bottom"
+              title="The price stays as paid, so the server refuses a time with a different surcharge."
+            />
+          }
+          onSubmit={(v) => reschedule.mutateAsync(v)}
+        >
+          <Form.Item name="startAt" label="New start (India time)" rules={[{ required: true }]}>
+            <Input type="datetime-local" />
+          </Form.Item>
+          {reason}
+        </FormModal>
+      )}
+    </>
+  );
+}
+
 export function BookingPage() {
   const { id = "" } = useParams();
   const can = useCan();
@@ -146,6 +233,8 @@ export function BookingPage() {
           actions={
             can("bookings:write") &&
             !FINISHED.includes(b.status) && (
+              <Space wrap>
+              <MoveActions id={id} status={b.status} />
               <FormModal<{ reason: string }>
                 trigger="Cancel booking"
                 title={`Cancel booking ${b.code}?`}
@@ -165,6 +254,7 @@ export function BookingPage() {
                   <Input.TextArea maxLength={200} showCount />
                 </Form.Item>
               </FormModal>
+              </Space>
             )
           }
         >
@@ -225,6 +315,7 @@ export function BookingPage() {
                   {(m) => (
                     <>
                       <Amounts values={m.price} />
+                      {m.extraPaise ? <Amounts values={{ paidExtraTimePaise: m.extraPaise }} /> : null}
                       {m.revenue ? <Amounts values={m.revenue} /> : "The revenue split appears once a worker is assigned."}
                     </>
                   )}
@@ -235,8 +326,7 @@ export function BookingPage() {
             <Alert
               type="info"
               showIcon
-              title="Rescheduling, extending and moving an assigned booking to another worker are not available to administrators in the backend yet."
-              description="Customers reschedule and extend from their app. A booking can be assigned by hand only while it is waiting for a worker."
+              title="Extensions are asked for by the customer in their app, and administrators cannot add them."
             />
 
             <Tabs

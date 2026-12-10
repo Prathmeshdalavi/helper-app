@@ -9,6 +9,7 @@ import '../../../core/network/backend.dart';
 import '../../../shared/widgets/guard.dart';
 import '../data/booking_store.dart';
 import '../domain/booking.dart';
+import 'reschedule_sheet.dart';
 
 /// "Payment details": the bill for one booking.
 Future<void> showPaymentDetailsSheet(BuildContext context, Booking b) =>
@@ -84,8 +85,10 @@ class _PaymentDetails extends StatelessWidget {
               ),
             ),
           ),
-          line('Platform fee', '₹${Bill.platformFee.toStringAsFixed(2)}'),
+          line('Platform fee', '₹${bill.platformFee.toStringAsFixed(2)}'),
           line('Taxes', '₹${bill.tax.toStringAsFixed(2)}'),
+          if (bill.travel > 0)
+            line('Travel', '₹${bill.travel.toStringAsFixed(2)}'),
           if (booking.extraPaid > 0)
             line(
               'Extra time · ${booking.extraMinutes} min',
@@ -140,15 +143,24 @@ class _ModifyState extends ConsumerState<_Modify> {
 
   Booking get b => widget.booking;
 
-  /// Free to cancel until 2 hours before a scheduled visit, or until an
-  /// expert is assigned to an instant one.
-  bool get _free {
+  /// The server says what cancelling costs now. Demo data follows the same
+  /// written policy: free until the cut-off, or until an expert is assigned.
+  double get _fee {
     final fee = b.cancelFee;
-    if (fee != null) return fee == 0;
-    if (b.status != BookingStatus.confirmed) return false;
-    if (b.draft.instant) return b.expert == null;
-    return DateTime.now().isBefore(b.start.subtract(const Duration(hours: 2)));
+    if (fee != null) return fee;
+    final free = b.status != BookingStatus.confirmed
+        ? false
+        : b.draft.instant
+        ? b.expert == null
+        : DateTime.now().isBefore(
+            b.start.subtract(
+              Duration(minutes: b.rules.freeCancellationMinutes),
+            ),
+          );
+    return free ? 0 : b.rules.cancellationFee;
   }
+
+  bool get _free => _fee == 0;
 
   bool _cancelling = false;
 
@@ -167,7 +179,7 @@ class _ModifyState extends ConsumerState<_Modify> {
       ref
           .read(walletProvider.notifier)
           .refund(
-            (_free ? paid : paid - 49).clamp(0, paid).toDouble(),
+            (paid - _fee).clamp(0, paid).toDouble(),
             'Refund for ${b.draft.serviceTitle}',
           );
     }
@@ -185,7 +197,7 @@ class _ModifyState extends ConsumerState<_Modify> {
           content: Text(
             _free
                 ? 'Booking cancelled. Your refund is on its way.'
-                : 'Booking cancelled. A ₹49 fee was kept.',
+                : 'Booking cancelled. A ${rupees(_fee)} fee was kept.',
           ),
           duration: const Duration(milliseconds: 2200),
         ),
@@ -218,8 +230,14 @@ class _ModifyState extends ConsumerState<_Modify> {
         if (!b.draft.instant)
           AppCard(
             onTap: () {
+              final demo = ref.read(backendProvider) == null;
+              final page = Navigator.of(context).context;
               Navigator.of(context).pop();
-              comingSoon(context, 'Rescheduling');
+              if (demo) {
+                comingSoon(page, 'Rescheduling');
+              } else {
+                showRescheduleSheet(page, b);
+              }
             },
             child: const Row(
               children: [
@@ -270,8 +288,8 @@ class _ModifyState extends ConsumerState<_Modify> {
           _free
               ? 'You can cancel for free right now. Anything you paid is '
                     'refunded to your payment source.'
-              : 'Cancelling now costs ₹49. The rest of what you paid is '
-                    'refunded.',
+              : 'Cancelling now costs ${rupees(_fee)}. The rest of what you '
+                    'paid is refunded.',
           style: const TextStyle(
             fontSize: 14,
             height: 1.45,

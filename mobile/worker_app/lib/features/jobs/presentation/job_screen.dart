@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../app/router/routes.dart';
+import '../../../core/config/remote_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/media/photo_picker.dart';
 import '../../../core/network/backend.dart';
@@ -19,6 +20,7 @@ import '../../support/presentation/sos_sheet.dart';
 import '../data/work_store.dart';
 import '../domain/job.dart';
 import 'job_done_view.dart';
+import 'visit_safety.dart';
 
 /// The live job: travel, check in with the customer's code, work, finish.
 class JobScreen extends ConsumerStatefulWidget {
@@ -95,12 +97,49 @@ class _JobScreenState extends ConsumerState<JobScreen> {
 
   Future<void> _finish() async {
     if (_busy) return;
+    String? code;
+    if (ref.read(workProvider).active?.completionCodeRequired == true) {
+      code = await showDialog<String>(
+        context: context,
+        builder: (_) => const _FinishCodeDialog(),
+      );
+      if (code == null || !mounted) return;
+    }
     _busy = true;
     _clock?.cancel();
     HapticFeedback.heavyImpact();
-    final done = await guard(context, ref.read(workProvider.notifier).complete);
+    final work = ref.read(workProvider.notifier);
+    final done = await guard(context, () => work.complete(code));
     _busy = false;
     if (!done && mounted) _startClock();
+  }
+
+  Future<void> _confirm(
+    String title,
+    String message,
+    Future<void> Function() action,
+  ) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Not now'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Report'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    if (await guard(context, action) && mounted) {
+      toast(context, 'Reported to HerCare');
+    }
   }
 
   Future<void> _photo({required bool after}) async {
@@ -186,11 +225,78 @@ class _JobScreenState extends ConsumerState<JobScreen> {
       children: [
         _Steps(stage: stage),
         const SizedBox(height: 16),
+        if (work.stale) ...[
+          const Text(
+            'Can’t reach the server. This job may have changed.',
+            style: TextStyle(color: AppColors.danger),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (job.extraRequested != null) ...[
+          _ExtraTimeRequest(minutes: job.extraRequested!),
+          const SizedBox(height: 12),
+        ],
         ...switch (stage) {
           JobStage.onTheWay => _travel(job),
           JobStage.arrived => _arrived(job, work),
           _ => _working(job, work),
         },
+        if (_onServer) ...[
+          const SizedBox(height: 12),
+          if (stage == JobStage.arrived)
+            TextButton.icon(
+              onPressed: () => _confirm(
+                'Customer not available?',
+                'The visit is cancelled and reported. You can do this only '
+                    'after the waiting time.',
+                () async {
+                  final work = ref.read(workProvider.notifier);
+                  final id = ref.read(workProvider).active!.id;
+                  await work.reportCustomerAbsent();
+                  if (context.mounted) await offerNoShowPhotos(context, id);
+                  work.leaveJob();
+                },
+              ),
+              icon: const Icon(Icons.person_off_rounded),
+              label: const Text('Customer not available'),
+            ),
+          if (ref.watch(remoteConfigProvider).value?.flag('chat') ?? true)
+            TextButton.icon(
+              onPressed: () => showAppSheet<void>(
+                context,
+                builder: (_) => ChatSheet(bookingId: job.id),
+              ),
+              icon: const Icon(Icons.chat_bubble_outline_rounded),
+              label: const Text('Chat with the customer'),
+            ),
+          if (ref.watch(remoteConfigProvider).value?.flag('visit-sharing') ??
+              true)
+            TextButton.icon(
+              onPressed: () => showAppSheet<void>(
+                context,
+                builder: (_) => ShareVisitSheet(bookingId: job.id),
+              ),
+              icon: const Icon(Icons.share_location_outlined),
+              label: const Text('Share this job'),
+            ),
+          TextButton.icon(
+            onPressed: () => confirmBlock(context, job.id),
+            icon: const Icon(Icons.block_outlined),
+            label: const Text('Block this customer'),
+          ),
+          if (stage != JobStage.onTheWay)
+            SafetyCheckInPrompt(bookingId: job.id),
+          TextButton.icon(
+            onPressed: () => _confirm(
+              'Alert the safety desk?',
+              'This records an urgent alert. If you are in danger, call 112 '
+                  'now: the app does not call anyone for you.',
+              ref.read(workProvider.notifier).reportUnsafe,
+            ),
+            icon: const Icon(Icons.shield_rounded, color: AppColors.danger),
+            label: const Text('I don’t feel safe'),
+          ),
+        ],
       ],
     );
   }
@@ -369,6 +475,83 @@ class _JobScreenState extends ConsumerState<JobScreen> {
       ),
     ];
   }
+}
+
+class _ExtraTimeRequest extends ConsumerWidget {
+  const _ExtraTimeRequest({required this.minutes});
+
+  final int minutes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void answer(bool approve) => guard(
+      context,
+      () => ref.read(workProvider.notifier).answerExtension(approve),
+    );
+    return AppCard(
+      color: AppColors.warningSoft,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Can you stay $minutes more minutes?',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          Row(
+            children: [
+              TextButton(
+                onPressed: () => answer(false),
+                child: const Text('No'),
+              ),
+              TextButton(
+                onPressed: () => answer(true),
+                child: const Text('Yes, I can'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FinishCodeDialog extends StatefulWidget {
+  const _FinishCodeDialog();
+
+  @override
+  State<_FinishCodeDialog> createState() => _FinishCodeDialogState();
+}
+
+class _FinishCodeDialogState extends State<_FinishCodeDialog> {
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Ask for the finishing code'),
+    content: TextField(
+      controller: _code,
+      autofocus: true,
+      keyboardType: TextInputType.number,
+      maxLength: 4,
+      decoration: const InputDecoration(labelText: 'Finishing code'),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, _code.text.trim()),
+        child: const Text('Finish'),
+      ),
+    ],
+  );
 }
 
 class _Steps extends StatelessWidget {

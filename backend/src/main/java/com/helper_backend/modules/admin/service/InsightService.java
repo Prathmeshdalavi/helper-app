@@ -210,6 +210,15 @@ public class InsightService {
 				+ "JOIN service_zones z ON z.id = x.zone_id WHERE x.expert_id = ? ORDER BY z.name", id));
 		out.put("completedVisits", db.count("SELECT count(*) FROM bookings WHERE expert_id = ? "
 				+ "AND status = 'COMPLETED'", id));
+		out.put("skills", db.rows("SELECT skill FROM expert_skills WHERE expert_id = ? ORDER BY skill", id)
+				.stream().map(r -> r.str("skill")).toList());
+		out.put("rating", db.require("Rating", "SELECT round(avg(r.stars), 1)::float8 AS \"average\", "
+				+ "count(*) AS \"count\" FROM booking_ratings r JOIN bookings b ON b.id = r.booking_id "
+				+ "WHERE b.expert_id = ?", id).toJson());
+		// The status only: no account number, not even masked, belongs on this page.
+		out.put("payoutAccount", db.find("SELECT kind AS \"kind\", verification_status AS \"verificationStatus\", "
+				+ "hold_until AS \"holdUntil\" FROM payout_accounts WHERE expert_id = ?", id)
+				.map(Db.Row::toJson).orElse(null));
 		return out;
 	}
 }

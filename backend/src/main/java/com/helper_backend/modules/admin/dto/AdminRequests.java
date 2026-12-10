@@ -29,6 +29,9 @@ public final class AdminRequests {
 	public record ExpertStatusChange(@NotNull @Pattern(regexp = "^(ACTIVE|SUSPENDED)$") String status) {
 	}
 
+	public record Escalation(@NotBlank @Size(max = 300) String note) {
+	}
+
 	public record CancelBooking(@NotBlank @Size(max = 200) String reason) {
 	}
 

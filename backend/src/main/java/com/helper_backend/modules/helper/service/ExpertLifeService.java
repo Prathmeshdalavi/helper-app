@@ -212,7 +212,8 @@ public class ExpertLifeService {
 				+ "VALUES (?, ?, 'SOS', ?, ?, ?)", id, expert, booking, req.latitude(), req.longitude());
 		audit.record(expert, "SOS", "safety_event", id, null);
 		log.error("SOS raised: safety event {}", id);
-		return Map.of("id", id, "recorded", true);
+		// Recorded for the safety desk. Nobody is messaged until a provider is connected, and the app says so.
+		return Map.of("id", id, "recorded", true, "alertDelivery", "NOT_CONFIGURED");
 	}
 
 	// ---------------------------------------------------------------- rewards and ratings

@@ -50,18 +50,23 @@ class WalletState {
 /// The customer's wallet. With a server, the balance is only ever the one the
 /// server reports.
 class WalletNotifier extends Notifier<WalletState> {
-  /// Adding at least this much earns a bonus.
-  static const bonusThreshold = 500;
-  static const bonusRate = 0.05;
+  /// Adding at least this much earns a bonus. Without a server these are the
+  /// demo's figures; with one, nothing is promised until the server has said.
+  static int bonusThreshold = 500;
+  static int bonusPercent = 5;
 
   /// The bonus that comes with adding [amount] rupees.
   static int bonusFor(int amount) =>
-      amount >= bonusThreshold ? (amount * bonusRate).floor() : 0;
+      bonusPercent > 0 && amount >= bonusThreshold
+      ? amount * bonusPercent ~/ 100
+      : 0;
 
   @override
   WalletState build() {
-    if (ref.watch(backendProvider) != null &&
-        ref.watch(sessionProvider.select((s) => s.phone)) != null) {
+    final served = ref.watch(backendProvider) != null;
+    bonusThreshold = 500;
+    bonusPercent = served ? 0 : 5;
+    if (served && ref.watch(sessionProvider.select((s) => s.phone)) != null) {
       Future.microtask(refresh);
     }
     return const WalletState();
@@ -72,7 +77,10 @@ class WalletNotifier extends Notifier<WalletState> {
     if (backend == null) return;
     try {
       final json = await backend.get('/wallet');
-      state = WalletState.fromJson(json! as Map<String, dynamic>);
+      final wallet = json! as Map<String, dynamic>;
+      bonusThreshold = (wallet['bonusThreshold'] as num?)?.round() ?? 0;
+      bonusPercent = (wallet['bonusPercent'] as num?)?.round() ?? 0;
+      state = WalletState.fromJson(wallet);
     } catch (e) {
       ref.read(loadErrorProvider.notifier).report(e);
     }

@@ -69,6 +69,9 @@ export async function customer(name) {
     label: "Home",
     line1: "12 Lake View",
     line2: "Koramangala, Bengaluru",
+    // Inside the seeded Navi Mumbai zone: a booking needs a located address.
+    latitude: 19.033,
+    longitude: 73.0297,
   });
   const payment = await call("POST", "/wallet/topups", person.token, {
     amount: 3000,

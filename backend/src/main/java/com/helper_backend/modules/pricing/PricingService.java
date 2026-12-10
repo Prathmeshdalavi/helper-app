@@ -183,11 +183,14 @@ public class PricingService {
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("price", p);
 		out.put("configVersions", terms.configVersions());
+		// Paid extra time is charged untaxed and its pay is in expert_pay_paise, as the ledger posts it.
+		long extra = b.num("extra_paise");
+		out.put("extraPaise", extra);
 		if (b.numOrNull("expert_pay_paise") != null) {
 			long travelPay = PricingEngine.share(p.travelPaise(), Math.max(0, terms.pay().travelWorkerShareBp()));
 			out.put("revenue", PricingEngine.revenue(
-					new PricingEngine.Quote(p.servicePaise(), p.servicePaise(), p.discountPaise(), p.platformFeePaise(),
-							p.travelPaise(), p.taxPaise(), p.totalPaise()),
+					new PricingEngine.Quote(p.servicePaise() + extra, p.servicePaise() + extra, p.discountPaise(),
+							p.platformFeePaise(), p.travelPaise(), p.taxPaise(), p.totalPaise() + extra),
 					b.num("expert_pay_paise") - travelPay, terms.pay().travelWorkerShareBp(), p.gatewayExpenseBp()));
 		}
 		return out;

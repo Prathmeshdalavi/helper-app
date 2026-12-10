@@ -303,6 +303,8 @@ class SettingBehaviourIntegrationTest extends IntegrationTestSupport {
 			SettingBehaviourIntegrationTest#rankingFollowsTheConfiguredWeights allocation.weights
 			SettingBehaviourIntegrationTest#defaultArrivalTimeAndBothWaitingLimitsAreUsed allocation.default-eta-minutes allocation.timeout-seconds booking.unassigned-timeout-minutes
 			SettingBehaviourIntegrationTest#scheduledBookingsCanBeSwitchedOffAlone booking.scheduled-enabled
+			MobileIntegrationIntegrationTest#maintenanceStopsNewWorkButNotAVisitAlreadyBooked app.maintenance-mode
+			MobileIntegrationIntegrationTest#featureFlagsSwitchOptionalFeaturesOnTheServerToo safety.check-in-interval-minutes
 			SettingBehaviourIntegrationTest#theCouponFloorAndTheAutomaticFirstBookingCouponAreApplied offers.coupon-floor-paise offers.first-booking-coupon
 			SettingBehaviourIntegrationTest#tipLimitsAndTipWindowAreEnforced tips.min-paise tips.max-paise tips.window-days
 			SettingBehaviourIntegrationTest#workerPayFollowsTheConfiguredModel pay.model pay.platform-commission-bp pay.platform-fixed-paise pay.worker-hourly-paise pay.level-weekday-hourly-paise pay.level-weekend-hourly-paise offers.discount-funding
@@ -311,6 +313,8 @@ class SettingBehaviourIntegrationTest extends IntegrationTestSupport {
 			SettingBehaviourIntegrationTest#noShowWaitingTimesAndChargeAreEnforced cancellation.customer-no-show-wait-minutes cancellation.customer-no-show-charge-bp cancellation.worker-no-show-wait-minutes
 			SettingBehaviourIntegrationTest#extensionLimitCompletionCodeAndComplaintWindowAreEnforced booking.max-extra-minutes visit.completion-code-required cancellation.complaint-window-hours
 			SettingBehaviourIntegrationTest#theRescheduleLimitIsEnforced booking.reschedule-limit
+			SettingBehaviourIntegrationTest#extraTimeWaitsForTheExpertWhenApprovalIsRequired visit.extension-approval-required
+			SettingBehaviourIntegrationTest#anUnacknowledgedAlertBecomesOverdue safety.sos-acknowledge-minutes
 			SettingBehaviourIntegrationTest#earlyPayoutShareStepTaxRatesAndAccountHoldAreUsed payout.early-percent payout.early-step-paise payout.tds-with-pan-bp payout.tds-without-pan-bp payout.destination-hold-hours
 			SettingBehaviourIntegrationTest#refundsAboveTheLimitNeedFinanceOrASuperAdministrator payout.refund-approval-limit-paise
 			SettingBehaviourIntegrationTest#documentRequirementsDecideWhoMayWork worker.police-required-for-all worker.strict-onboarding worker.document-valid-days
@@ -338,8 +342,7 @@ class SettingBehaviourIntegrationTest extends IntegrationTestSupport {
 		catalog.all().forEach(s -> (s.isEnforced() ? active : inactive).add(s.key()));
 		assertThat(proven.keySet()).containsExactlyInAnyOrderElementsOf(active);
 		assertThat(inactive).containsExactlyInAnyOrder("allocation.travel-buffer-minutes", "payout.frequency",
-				"worker.referral-reward-paise", "worker.incentive-paise", "offers.customer-referral-reward-paise",
-				"safety.check-in-interval-minutes");
+				"worker.referral-reward-paise", "worker.incentive-paise", "offers.customer-referral-reward-paise");
 		try (Stream<Path> sources = Files.walk(Path.of("src/main/java"))) {
 			for (Path file : sources.filter(p -> p.toString().endsWith(".java")
 					&& !p.endsWith("SettingCatalog.java")).toList()) {
@@ -460,6 +463,55 @@ class SettingBehaviourIntegrationTest extends IntegrationTestSupport {
 		String shipped = completedVisit(customer, expert);
 		jdbc.update("update bookings set completed_at = now() - interval '48 hours' where id = ?::uuid", shipped);
 		complaint(customer, shipped).fails(409, "INVALID_STATE");
+	}
+
+	@Test
+	void extraTimeWaitsForTheExpertWhenApprovalIsRequired() {
+		quietDispatch();
+		set("visit.extension-approval-required", "true");
+		Login expert = onlineExpert(admin());
+		Login customer = customerWithMoney();
+		String booking = paidBooking(customer, expert);
+		accept(expert, booking);
+		start(customer, expert, booking);
+		String extend = "/bookings/" + booking + "/extend";
+		String extra = "{\"minutes\":15,\"payment\":{\"method\":\"WALLET\"}}";
+		String answer = "/experts/me/jobs/" + booking + "/extension";
+		String charged = "select count(*) from payments where booking_id = ?::uuid and purpose = 'EXTENSION'";
+
+		assertThat((String) money(extend, customer, extra).ok().at("$.data.approval")).isEqualTo("PENDING");
+		money(extend, customer, extra).ok();
+		assertThat(jdbc.queryForObject(charged, Long.class, booking)).as("nothing before the answer").isZero();
+		assertThat((String) get("/experts/me/jobs/active", expert).at("$.data.extensionRequest.status"))
+				.isEqualTo("PENDING");
+
+		post(answer, expert, "{\"approve\":false}").ok();
+		post(answer, expert, "{\"approve\":true}").fails(409, "INVALID_STATE");
+		assertThat((String) get("/bookings/" + booking, customer).at("$.data.extensionRequest.status"))
+				.isEqualTo("DECLINED");
+
+		money(extend, customer, extra).ok();
+		post(answer, expert, "{\"approve\":true}").ok();
+		assertThat(get("/bookings/" + booking, customer).number("$.data.extraMinutes")).isZero();
+		money(extend, customer, extra).ok();
+		assertThat(get("/bookings/" + booking, customer).number("$.data.extraMinutes")).isEqualTo(15);
+		assertThat(jdbc.queryForObject(charged, Long.class, booking)).isEqualTo(1);
+		// The approval is spent: more time has to be asked for again.
+		assertThat((String) money(extend, customer, extra).ok().at("$.data.approval")).isEqualTo("PENDING");
+		assertThat(jdbc.queryForObject(charged, Long.class, booking)).isEqualTo(1);
+	}
+
+	@Test
+	void anUnacknowledgedAlertBecomesOverdue() {
+		Login admin = admin();
+		Login expert = onlineExpert(admin);
+		String event = post("/experts/me/sos", expert, "{}").ok().at("$.data.id");
+		jdbc.update("update safety_events set created_at = now() - interval '3 minutes' where id = ?::uuid", event);
+		String overdue = "$.data[?(@.id=='" + event + "')].overdue";
+		assertThat((List<Boolean>) get("/admin/safety-events", admin).ok().at(overdue)).containsExactly(false);
+		set("safety.sos-acknowledge-minutes", "2");
+		assertThat((List<Boolean>) get("/admin/safety-events", admin).ok().at(overdue)).containsExactly(true);
+		post("/admin/safety-events/" + event + "/resolve", admin, null).ok();
 	}
 
 	@Test
@@ -651,7 +703,7 @@ class SettingBehaviourIntegrationTest extends IntegrationTestSupport {
 					+ "order by created_at desc limit 1", String.class, customer.id(), type)).isEqualTo("Changed " + key);
 			checked++;
 		}
-		assertThat(checked).isEqualTo(36);
+		assertThat(checked).isEqualTo(39);
 	}
 
 	// ---------------------------------------------------------------- helpers

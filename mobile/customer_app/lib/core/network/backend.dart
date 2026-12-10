@@ -17,6 +17,9 @@ class Backend {
   /// Called when the refresh token is no longer accepted.
   void Function()? onSessionExpired;
 
+  /// Told after each request whether the server could be reached.
+  void Function(bool online)? onConnection;
+
   Future<bool>? _refreshing;
 
   Future<Object?> get(String path, {Map<String, dynamic>? query}) =>
@@ -39,6 +42,10 @@ class Backend {
   );
 
   Future<bool> hasSession() async => await _tokens.readRefreshToken() != null;
+
+  Future<String?> readProfile() => _tokens.readProfile();
+
+  Future<void> saveProfile(String json) => _tokens.saveProfile(json);
 
   /// Revokes the refresh token (best effort) and forgets both tokens.
   Future<void> endSession() async {
@@ -68,8 +75,11 @@ class Backend {
         options: Options(method: method, headers: {'Idempotency-Key': ?key}),
       );
       final envelope = response.data;
+      onConnection?.call(true);
       return envelope is Map ? envelope['data'] : null;
     } on DioException catch (e) {
+      // Any answer from the server, even a refusal, means it can be reached.
+      onConnection?.call(e.response != null);
       if (e.response?.statusCode == 401 &&
           !retried &&
           !path.startsWith('/auth/')) {
@@ -150,6 +160,13 @@ class Backend {
 /// Null means no server: the screens run on their bundled demo data, which is
 /// what widget tests use. `main()` supplies the real one.
 final backendProvider = Provider<Backend?>((ref) => null);
+
+/// True only without a server (widget tests and demos). Promotional wording the
+/// server has not confirmed is shown only then; with a server it comes from the
+/// server or is not shown at all.
+final demoContentProvider = Provider<bool>(
+  (ref) => ref.watch(backendProvider) == null,
+);
 
 /// The latest failure from loading data in the background, shown by the app.
 class LoadErrorNotifier extends Notifier<AppException?> {
