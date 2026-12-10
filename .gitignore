@@ -21,6 +21,7 @@ GoogleService-Info.plist
 var/
 backups/
 *.dump
+*.gpg
 
 # Flutter tooling output created at the mobile/ root (not part of either app)
 /mobile/.dart_tool/

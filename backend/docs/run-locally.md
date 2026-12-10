@@ -28,7 +28,7 @@ then set `DB_URL=jdbc:postgresql://localhost:5432/helper_app_dev` (below).
 > **Using an existing database:** on start, Flyway upgrades it to the latest version (V5 to V12 add
 > tables, columns and rows, widen two check constraints and relax `users.full_name` to nullable). Rehearse
 > it on a copy with `scripts\db-upgrade-rehearsal.ps1`, and back it up first:
-> `scripts\db-backup.ps1 -Database helper_app -User postgres`.
+> `scripts\db-backup.ps1 -Database helper_app -User postgres` (set `$env:BACKUP_PASSPHRASE` first).
 
 ## 2. Start the backend
 

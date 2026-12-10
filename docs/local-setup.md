@@ -18,7 +18,8 @@ Starting the backend upgrades the database it points at. Rehearse on a copy firs
 scripts/db-upgrade-rehearsal.ps1 -Source helper_app -Copy helper_app_rehearsal -User postgres
 ```
 (Set `$env:PGPASSWORD` first, and build the jar with `mvnw package`.) It prints row counts before and after.
-Then back up with `scripts/db-backup.ps1` and only then start the backend on the real database.
+Then back up with `scripts/db-backup.ps1` (it needs `$env:BACKUP_PASSPHRASE`) and only then start the backend on the real database.
+The rehearsal's work files go to `backups\rehearsal` (`-WorkDir`), and its copy of the data is removed at the end.
 
 Upgrading to V13 also **encrypts** emergency contacts, references, nominee names and birth dates on the
 first start, with `DATA_ENCRYPTION_KEY`. Use the same key every time afterwards, and back up first: an older

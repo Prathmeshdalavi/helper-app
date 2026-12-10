@@ -121,8 +121,35 @@ database was not touched. Every provider (SMS, payments, push, calls, payouts) w
 - **Fix:** a negative gap now counts as zero.
 - **Test:** `OtpServiceTest` has a new case, which fails without the fix.
 
+### 5. A wrong encryption key was not noticed at start-up (medium)
+- **Found by:** the backup drill.
+- **What:** with a different `DATA_ENCRYPTION_KEY`, the backend started and reported healthy.
+  - Every encrypted file and field then failed.
+  - `EncryptionMaintenance` would have sealed new values with the wrong key next to the old ones.
+- **Fix:** `EncryptionKeyCheck` refuses to start when any key id found in the data is not configured, or when no
+  configured key opens a sample.
+  - It runs before the server takes requests and before `EncryptionMaintenance`.
+  - A missing stored file only warns. Messages name the table and key id, never a value or a key.
+- **Tests:**
+  - `EncryptionKeyCheckTest` (7) covers the right key, a wrong key, a previous key, a missing file, a damaged
+    value, data from before key ids, and an empty database.
+  - `EncryptionKeyCheckIntegrationTest` runs its SQL on the real schema.
+  - The drill confirmed it on a restored copy.
+
+### 6. Backups were readable, unchecked, and the rehearsal left a copy in %TEMP% (medium)
+- **Found by:** the backup drill.
+- **Fix:**
+  - Backups are now encrypted with GnuPG and have checksums and a manifest.
+  - Each backup is read back when written. `db-backup-verify.ps1` repeats that check later.
+  - The restore checks everything before it creates anything.
+  - The rehearsal works in `-WorkDir` and removes its copy of the data.
+- **Details and results:** [backup-restore-drill.md](backup-restore-drill.md), second run.
+
 ## After the fixes
-- **Backend tests:** 253 run, 0 failures; after issues 3 and 4, **259 run, 0 failures**. One skipped: `AppCatalogueConsistencyTest`, which needs the `mobile/` folder next to the build copy, as in Step 8.
+- **Backend tests:**
+  - 253 run, 0 failures;
+  - after issues 3 and 4: 259 run, 0 failures;
+  - after issues 5 and 6: **267 run, 0 failures, 0 skipped**. `AppCatalogueConsistencyTest`, skipped before because it needs the customer app's service list next to the build copy, now runs and passes.
 - **Rebuilt backend, the same runs again:**
   - `probe.mjs`: 57 of 57 refused;
   - `race.mjs`: 5 of 5.
@@ -145,7 +172,7 @@ database was not touched. Every provider (SMS, payments, push, calls, payouts) w
 | **HSTS and TLS** | Set at the TLS terminator in front of the backend and the admin dashboard. Not testable locally. |
 | **Third-party providers** | SMS (OTP), payment gateway (UPI, refunds, webhook format), push, masked calls, WhatsApp and payouts all run simulated. `StartupSafety` refuses them in prod, so the server will not start until each is configured. |
 | **Object storage** | Uploads are on one server's disk (`LocalBlobStore`). Running two servers needs an object-store adapter. |
-| **Backups and monitoring** | The backup, restore and upgrade scripts passed a local drill ([backup-restore-drill](backup-restore-drill.md)). A schedule, off-site encrypted copies, a start-up check of the encryption key and alerting are still needed; most depend on the hosting. |
+| **Backups and monitoring** | Encrypted, checked backups and the start-up key check passed a local drill ([backup-restore-drill](backup-restore-drill.md)). A schedule, off-site copies, a secret manager for the passphrase and key, and alerting depend on the hosting. |
 | **Rate limits on ordinary reads** | They are not rate-limited per user (sign-in, OTP, chat, sharing and export are). A proxy or WAF limit is advised. |
 | **Independent penetration test** | Not done. This is a self-review. |
 | **Earlier open risks** | Those in [security-audit.md](security-audit.md) are unchanged. |
