@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ["backend/**", "scripts/ci/**", "scripts/dependency-scan.mjs", ".github/workflows/backend-ci.yml"]
   push:
-    branches: [main, backend-dev, "integration/**"]
+    branches: [main, backend-dev, "integration/**", "security/**"]
     paths: ["backend/**", "scripts/ci/**", "scripts/dependency-scan.mjs", ".github/workflows/backend-ci.yml"]
 permissions:
   contents: read

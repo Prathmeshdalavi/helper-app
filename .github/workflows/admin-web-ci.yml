@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ["admin-web/**", ".github/workflows/admin-web-ci.yml"]
   push:
-    branches: [main, admin-web-dev, "integration/**"]
+    branches: [main, admin-web-dev, "integration/**", "security/**"]
     paths: ["admin-web/**", ".github/workflows/admin-web-ci.yml"]
   # GitHub offers the "Run workflow" button once this file is on the default branch.
   workflow_dispatch:

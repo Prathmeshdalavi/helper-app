@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ["mobile/**", ".github/workflows/mobile-ci.yml"]
   push:
-    branches: [main, "integration/**"]
+    branches: [main, "integration/**", "security/**"]
     paths: ["mobile/**", ".github/workflows/mobile-ci.yml"]
 jobs:
   test:
