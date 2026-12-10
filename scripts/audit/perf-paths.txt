@@ -1,0 +1,16 @@
+# who path  (customer, worker or admin)
+customer /bookings
+customer /bookings?page=0&size=20
+customer /wallet
+customer /customers/me/experts
+worker /experts/me
+worker /experts/me/jobs
+worker /experts/me/earnings
+worker /experts/me/today
+worker /experts/me/offers/current
+admin /admin/dashboard
+admin /admin/records/bookings
+admin /admin/records/bookings?q=PX29
+admin /admin/records/customers
+admin /admin/records/customers?sort=-bookings
+admin /admin/records/ledger

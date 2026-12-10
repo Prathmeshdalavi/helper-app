@@ -1,7 +1,7 @@
 # Security review (self-review, not an independent audit)
 
 **Run:** automated tests, and a dependency check against the public OSV database
-(`scripts/dependency-scan.mjs`, 8 December 2026).
+(`scripts/dependency-scan.mjs`, last run 10 December 2026).
 **Not run:** static analysis tool, penetration test, review by another person.
 
 ## In place and covered by tests
@@ -37,13 +37,18 @@ forged and ended sessions; the second factor and lock-out; SQL injection on the 
 and one customer or worker trying another's records. See
 [step6-verification](../backend/docs/step6-verification.md).
 
+## Step 10 audit
+Attack scripts, races, a large-data performance run and a load run, with two fixes: a cap on request
+body size (large bodies could run the backend out of memory) and no Android auto-backup of sign-in data.
+See [step10-audit](step10-audit.md).
+
 ## Dependency check
 | Where | Result |
 |---|---|
 | Backend, shipped (125 packages) | **0 advisories** after upgrading Bouncy Castle 1.81 to 1.85 (it had 5, two rated critical) |
 | Backend, build and test only (45) | 0 |
-| Customer app (75), Worker app (90) | 0 |
-| Admin web (147) | `react-router` 6.30.6, `vite` 5.4.21, `esbuild` 0.21.5 have advisories (up to high). **Not changed**: frontend. The fixed versions are major upgrades |
+| Customer app (104), Worker app (90) | 0 |
+| Admin web (406) | 0. The advisories found on 8 December (`react-router` 6, `vite` 5, `esbuild` 0.21) went with the upgrade to `react-router` 7 and `vite` 6 |
 
 A clean result means no published advisory on that date, nothing more. CI is set to repeat the backend check.
 

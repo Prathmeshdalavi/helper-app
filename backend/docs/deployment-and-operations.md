@@ -29,6 +29,10 @@ Required, no defaults: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `OT
 - `STORAGE_DIR` must be a persistent volume. For more than one instance it must be shared, or `FileStore`
   replaced: write another `BlobStore` (it only ever receives encrypted bytes).
 
+- Request bodies other than file uploads are capped at 1 MB (`platform.http.max-body-bytes`); a larger one gets
+  413. Keep the proxy's own body limit (nginx `client_max_body_size`) at 6 MB or more so photo uploads pass,
+  and send HSTS from the proxy.
+
 Admin limits (defaults): `admin.rate.requests-per-minute=600`, `admin.rate.changes-per-minute=120`,
 `admin.rate.exports-per-minute=10`, and `admin.approval-hold=24h` (a login created or reset through the API
 cannot approve money or sensitive changes during that time).
