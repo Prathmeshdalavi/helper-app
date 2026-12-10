@@ -27,10 +27,10 @@ public class EncryptionMaintenance implements ApplicationRunner {
 	private static final Logger log = LoggerFactory.getLogger(EncryptionMaintenance.class);
 
 	/** An encrypted column; "plain" is the older readable column it replaces, if there was one. */
-	private record Column(String table, String id, String sealed, String plain) {
+	record Column(String table, String id, String sealed, String plain) {
 	}
 
-	private static final List<Column> COLUMNS = List.of(
+	static final List<Column> COLUMNS = List.of(
 			new Column("emergency_contacts", "id", "name_enc", "name"),
 			new Column("emergency_contacts", "id", "phone_enc", "phone_e164"),
 			new Column("emergency_contacts", "id", "relation_enc", "relation"),

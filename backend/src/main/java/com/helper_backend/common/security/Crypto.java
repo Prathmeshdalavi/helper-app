@@ -65,6 +65,11 @@ public class Crypto {
 		return currentId;
 	}
 
+	/** True when a key with this id (see currentKeyId) is configured, current or previous. */
+	public boolean hasKey(String id) {
+		return keys.containsKey(id);
+	}
+
 	public byte[] encrypt(byte[] plain) {
 		try {
 			byte[] iv = new byte[IV_BYTES];
