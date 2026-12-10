@@ -145,7 +145,7 @@ database was not touched. Every provider (SMS, payments, push, calls, payouts) w
 | **HSTS and TLS** | Set at the TLS terminator in front of the backend and the admin dashboard. Not testable locally. |
 | **Third-party providers** | SMS (OTP), payment gateway (UPI, refunds, webhook format), push, masked calls, WhatsApp and payouts all run simulated. `StartupSafety` refuses them in prod, so the server will not start until each is configured. |
 | **Object storage** | Uploads are on one server's disk (`LocalBlobStore`). Running two servers needs an object-store adapter. |
-| **Backups and monitoring** | `scripts/db-backup.ps1` exists. A schedule, off-site copies and alerting depend on the hosting. |
+| **Backups and monitoring** | The backup, restore and upgrade scripts passed a local drill ([backup-restore-drill](backup-restore-drill.md)). A schedule, off-site encrypted copies, a start-up check of the encryption key and alerting are still needed; most depend on the hosting. |
 | **Rate limits on ordinary reads** | They are not rate-limited per user (sign-in, OTP, chat, sharing and export are). A proxy or WAF limit is advised. |
 | **Independent penetration test** | Not done. This is a self-review. |
 | **Earlier open risks** | Those in [security-audit.md](security-audit.md) are unchanged. |
