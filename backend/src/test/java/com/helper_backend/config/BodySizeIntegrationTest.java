@@ -49,6 +49,24 @@ class BodySizeIntegrationTest extends IntegrationTestSupport {
 	}
 
 	@Test
+	void theRefusalCarriesTheSameCorsHeadersAsAnyOtherReply() throws Exception {
+		// "http://localhost" is the allowed origin in the test profile.
+		HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + CHECK_PHONE))
+				.header("Content-Type", "application/json").header("Origin", "http://localhost");
+		HttpResponse<String> refused = http.send(request.POST(HttpRequest.BodyPublishers.ofString(json(2 * 1024 * 1024)))
+				.build(), HttpResponse.BodyHandlers.ofString());
+		HttpResponse<String> ordinary = http.send(request.POST(HttpRequest.BodyPublishers.ofString("{\"phone\":\"123\"}"))
+				.build(), HttpResponse.BodyHandlers.ofString());
+
+		assertThat(refused.statusCode()).isEqualTo(413);
+		assertThat(ordinary.statusCode()).isEqualTo(400);
+		assertThat(refused.headers().firstValue("Access-Control-Allow-Origin")).hasValue("http://localhost")
+				.isEqualTo(ordinary.headers().firstValue("Access-Control-Allow-Origin"));
+		assertThat(refused.headers().firstValue("Access-Control-Expose-Headers"))
+				.isEqualTo(ordinary.headers().firstValue("Access-Control-Expose-Headers"));
+	}
+
+	@Test
 	void aBodyWithoutADeclaredSizeStopsBeingReadAtTheCap() throws Exception {
 		byte[] bytes = json(2 * 1024 * 1024).getBytes();
 		// An input stream publisher has no length, so the body is sent in chunks.

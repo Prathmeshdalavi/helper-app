@@ -83,7 +83,12 @@ public class OtpService {
 				throw new ApiException(ErrorCode.RATE_LIMITED, "Too many incorrect attempts. Please try again later.",
 						Map.of("retryAfterSeconds", String.valueOf(wait)));
 			}
+			// The database keeps microseconds and rounds, so the last code can look a fraction of a microsecond
+			// newer than this request's clock reading. Treat that as "just now", not as "in the future".
 			Duration since = Duration.between(last.getCreatedAt(), now);
+			if (since.isNegative()) {
+				since = Duration.ZERO;
+			}
 			if (since.compareTo(cooldown) < 0) {
 				long wait = Math.max(1, cooldown.minus(since).toSeconds() + 1);
 				throw new ApiException(ErrorCode.RATE_LIMITED, "Please wait before requesting another OTP.",

@@ -6,12 +6,16 @@ import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Locale;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import jakarta.servlet.FilterChain;
@@ -27,26 +31,33 @@ import jakarta.servlet.http.HttpServletResponse;
  * it a JSON body is read whole into memory, and a few large ones sent at once to a public endpoint ran
  * the server out of memory. A declared size over the cap is refused before reading; a body without a
  * declared size stops being read at the cap and is refused as malformed.
+ *
+ * <p>It runs before the security chain, which is where CORS headers are normally added, so a refusal adds
+ * them itself from the same CORS configuration: an allowed origin can read the 413, any other gets none.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class BodySizeFilter extends OncePerRequestFilter {
 
 	private final long maxBytes;
+	private final CorsConfigurationSource cors;
 
-	public BodySizeFilter(@Value("${platform.http.max-body-bytes:1048576}") long maxBytes) {
+	public BodySizeFilter(@Value("${platform.http.max-body-bytes:1048576}") long maxBytes,
+			@Qualifier("corsConfigurationSource") CorsConfigurationSource cors) {
 		this.maxBytes = maxBytes;
+		this.cors = cors;
 	}
 
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
 			throws ServletException, IOException {
 		String type = request.getContentType();
-		if (type != null && type.toLowerCase().startsWith(MediaType.MULTIPART_FORM_DATA_VALUE)) {
+		if (type != null && type.toLowerCase(Locale.ROOT).startsWith(MediaType.MULTIPART_FORM_DATA_VALUE)) {
 			chain.doFilter(request, response);
 			return;
 		}
 		if (request.getContentLengthLong() > maxBytes) {
+			allowOrigin(request, response);
 			response.setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
 			response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 			response.setCharacterEncoding("UTF-8");
@@ -56,6 +67,24 @@ public class BodySizeFilter extends OncePerRequestFilter {
 			return;
 		}
 		chain.doFilter(new Capped(request, maxBytes), response);
+	}
+
+	/** The headers the CORS filter would add to an actual request from an allowed origin; none otherwise. */
+	private void allowOrigin(HttpServletRequest request, HttpServletResponse response) {
+		String origin = request.getHeader("Origin");
+		CorsConfiguration config = origin == null ? null : cors.getCorsConfiguration(request);
+		String allowed = config == null ? null : config.checkOrigin(origin);
+		response.addHeader("Vary", "Origin");
+		if (allowed == null) {
+			return;
+		}
+		response.setHeader("Access-Control-Allow-Origin", allowed);
+		if (config.getExposedHeaders() != null && !config.getExposedHeaders().isEmpty()) {
+			response.setHeader("Access-Control-Expose-Headers", String.join(", ", config.getExposedHeaders()));
+		}
+		if (Boolean.TRUE.equals(config.getAllowCredentials())) {
+			response.setHeader("Access-Control-Allow-Credentials", "true");
+		}
 	}
 
 	/** Reads at most the cap; past it the read fails, which the JSON reader reports as a bad body. */

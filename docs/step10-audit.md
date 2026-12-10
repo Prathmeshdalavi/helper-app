@@ -99,8 +99,30 @@ database was not touched. Every provider (SMS, payments, push, calls, payouts) w
   - Worker: 53.7 MB. Customer: 55.6 MB.
   - Copies with checksums are in `D:\Helper_App_evidence\apk-step10`.
 
+### 3. Review follow-ups to the body cap (low)
+- **Server language:** upload detection lowercased the content type in the server's language. In Turkish,
+  `MULTIPART` becomes `multıpart`, so an upload over 1 MB would have been refused. It now uses
+  `Locale.ROOT`.
+- **CORS on the refusal:** the 413 is sent before the security chain, which is where CORS headers are added,
+  so a browser on an allowed origin could not read it.
+  - It now adds the same headers from the same CORS configuration. An origin that is not allowed still gets
+    none; the policy is unchanged.
+  - Tests: `BodySizeFilterTest` (4) and one more case in `BodySizeIntegrationTest`. Three of them fail
+    without the change.
+
+### 4. OTP resend refused although the cooldown was zero (low, existed before)
+- **What:** PostgreSQL keeps microseconds and rounds. On Windows the clock moves in ticks, so a code saved
+  in the same tick could read back 0.5 µs "after" the next request. The negative gap counted as "too soon".
+- **Effect:**
+  - With the production cooldown (60 s) this changes nothing.
+  - With a cooldown of 0, as in the test profile, it refused the request.
+  - It made `AuthFlowIntegrationTest` fail in the full suite. A diagnostic run showed
+    `last=…25.299495Z now=…25.2994945Z`.
+- **Fix:** a negative gap now counts as zero.
+- **Test:** `OtpServiceTest` has a new case, which fails without the fix.
+
 ## After the fixes
-- **Backend tests:** 253 run, 0 failures. One skipped: `AppCatalogueConsistencyTest`, which needs the `mobile/` folder next to the build copy, as in Step 8.
+- **Backend tests:** 253 run, 0 failures; after issues 3 and 4, **259 run, 0 failures**. One skipped: `AppCatalogueConsistencyTest`, which needs the `mobile/` folder next to the build copy, as in Step 8.
 - **Rebuilt backend, the same runs again:**
   - `probe.mjs`: 57 of 57 refused;
   - `race.mjs`: 5 of 5.

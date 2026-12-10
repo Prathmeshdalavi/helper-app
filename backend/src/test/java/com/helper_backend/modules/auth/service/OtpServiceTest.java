@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -22,6 +23,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.helper_backend.TestData;
 import com.helper_backend.common.exception.ApiException;
 import com.helper_backend.common.exception.ErrorCode;
+import com.helper_backend.config.AppProperties;
 import com.helper_backend.modules.auth.domain.OtpChallenge;
 import com.helper_backend.modules.auth.domain.OtpStatus;
 import com.helper_backend.modules.auth.repository.OtpChallengeRepository;
@@ -68,6 +70,22 @@ class OtpServiceTest {
 		assertThat(c.getMaxAttempts()).isEqualTo(5);
 		assertThat(response.resendAfterSeconds()).isEqualTo(15);
 		assertThat(response.expiresInSeconds()).isEqualTo(300);
+	}
+
+	@Test
+	void withoutACooldownALastCodeStoredAHairAfterNowDoesNotBlock() {
+		// PostgreSQL rounds to microseconds: a code saved in the same clock tick can read back 0.5 µs "later".
+		AppProperties p = TestData.props();
+		AppProperties noCooldown = new AppProperties(p.jwt(), p.cors(),
+				new AppProperties.Otp(p.otp().ttl(), p.otp().maxAttempts(), Duration.ZERO, p.otp().pepper()), p.sms());
+		service = new OtpService(repo, hasher, sms, noCooldown, Clock.fixed(NOW, ZoneOffset.UTC));
+		OtpChallenge last = challenge("1111", NOW.plusSeconds(300));
+		ReflectionTestUtils.setField(last, "createdAt", NOW.plusNanos(500));
+		when(repo.findFirstByPhoneE164OrderByCreatedAtDesc(PHONE)).thenReturn(Optional.of(last));
+
+		service.issue(PHONE);
+
+		verify(sms).sendOtp(eq(PHONE), any());
 	}
 
 	@Test
